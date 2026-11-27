@@ -29,8 +29,10 @@ func TestSelfTest(t *testing.T) {
 // whose parent has another network (keeps its own name), a collection that must not name
 // its members, a route of routes, a parent cycle, a way on routes of every level and on two
 // named routes of one level (the lower id wins), an unnamed route whose ref labels it, one
-// with neither, a route with no network and one with a cycle network (both local), proposed
-// and disused routes, a cycle route, OPL escapes in names (a comma, an equals sign, a
+// with neither, local routes that are dropped (lwn, no network, a cycle network, a route of
+// local routes, a local route in a collection) and local stages that are kept as the longer
+// route they are part of (under a national superroute, under an unnamed regional one, which
+// leaves the stage its own name, and two generations down), proposed and disused routes, a cycle route, OPL escapes in names (a comma, an equals sign, a
 // percent sign and non-ASCII letters), a polygon and a node in the way input, seam
 // duplicates of both a relation and a way, and the joining of ways into lines: a route's
 // ways end to end with one mapped backwards (one line), a fork where three meet (three

@@ -116,10 +116,11 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
       <h3>Walking routes</h3>
       <p class="legend-note">
         A tint around the path, so a waymarked route can be followed through junctions.
-        Named along the route. In downloaded regions, from OpenStreetMap: what counts as
-        national or local varies by country.
+        Named along the route. In downloaded regions, from OpenStreetMap: national,
+        regional and international routes only. Local walks are left out, because
+        OpenStreetMap does not say which are waymarked.
       </p>
-      ${ROUTES_LEGEND.map((entry) => legendRow(routeSwatch(entry.tier, ink), entry.label, entry.note)).join('')}
+      ${legendRow(routeSwatch(ink), ROUTES_LEGEND.label, ROUTES_LEGEND.note)}
     </div>
 
     <div class="legend-section">

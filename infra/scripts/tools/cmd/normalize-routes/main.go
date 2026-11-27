@@ -4,8 +4,8 @@
 //	normalize-routes RELATIONS.opl WAYS.geojsonl OUT.geojsonl
 //	normalize-routes --self-test
 //
-// Named walking routes — the West Highland Way, the GR routes, the Swiss Wanderland routes,
-// a village's waymarked loop — are OSM route relations, and neither the Protomaps basemap
+// Named walking routes — the West Highland Way, the GR routes, the E-paths, the Swiss
+// Wanderland routes — are OSM route relations, and neither the Protomaps basemap
 // (its `network` is a road shield's, measured on scotland-basemap.pmtiles, 2026-11-18) nor
 // `osmium export` turns them into lines: export writes a relation only when it is an area.
 // So the member ways come in exported (WAYS, `osmium export -a type,id`) and the relations
@@ -13,11 +13,9 @@
 // drawn as the most important route it is on, and a route's ways are then joined end to
 // end into lines (mergeLines) so its name has room. Each line carries:
 //
-//   - `network`: iwn, nwn, rwn or lwn — international, national, regional, local, OSM's own
-//     levels. A route tagged with any other network (13 Scottish hiking routes say `lcn`) or
-//     none (81 in Scotland, 209 in Switzerland — mostly village and town walks) counts as
-//     local. The level is OSM's, not a ranking that means the same in every country:
-//     Montenegro tags its numbered trails national, Norway most of its routes regional.
+//   - `network`: iwn, nwn or rwn — international, national, regional, OSM's own levels. The
+//     level is OSM's, not a ranking that means the same in every country: Montenegro tags
+//     its numbered trails national, Norway most of its routes regional.
 //   - `name`: what to label it — the route's name, or its ref where it has none. Italy's CAI
 //     trails are numbered rather than named (88% have a ref, 39% a name, Overpass
 //     2026-11-18), so a ref is often all there is.
@@ -30,15 +28,28 @@
 // at another level, or a national route that is also part of an E-path would be drawn at
 // national level under the E-path's name.
 //
-// Kept: `type=route` relations with `route=hiking` or `route=foot`, unless
-// `state=proposed` (planned, not yet on the ground). A way on several routes takes the
-// highest level, then a named route over an unnamed one, then the lowest relation id, so
-// the output does not depend on input order. Relations and ways are deduplicated by id
-// across concatenated continent extracts, the seam problem normalize-sac documents.
+// Kept: `type=route` relations with `route=hiking` or `route=foot` at one of those three
+// levels, unless `state=proposed` (planned, not yet on the ground). A way on several
+// routes takes the highest level, then a named route over an unnamed one, then the lowest
+// relation id, so the output does not depend on input order. Relations and ways are
+// deduplicated by id across concatenated continent extracts, the seam problem
+// normalize-sac documents.
 //
-// Each feature carries a tippecanoe minzoom: z8 for international, national and regional
-// routes, z12 for local ones. Switzerland's 24,494 local relations are its whole
-// signposted network cut signpost to signpost; drawn from z8 they would bury the map.
+// **Local routes are not kept** — `lwn`, any other network (13 Scottish hiking routes say
+// `lcn`) or none. Nothing in OSM says whether one is waymarked, and the map's route tint
+// says it is. In Cumbria 62 of 106 local routes are written-up walks — a `duration`, a
+// `website`, no waymark tag — 24 of them the National Trust's "…, North Lakes Outdoors"
+// walks (Geofabrik extract of 2026-10-26); none of the 106 has an `osmc:symbol`. And
+// Switzerland's 25,032 are its whole signposted network cut signpost to signpost, which the
+// paths already draw. Dropped 2026-11-27.
+//
+// Except a local route that is part of a longer one: a stage tagged `lwn` under a national,
+// regional or international superroute (or route of routes) is that route, and takes its
+// level and its name. All 38 stages of the John O'Groats Trail (nwn) are tagged `lwn`, and
+// 48 Swiss stages, the Via Alpina's among them; dropped with the local routes, those
+// trails would have gone with them. The nearest such parent wins, then the lowest id.
+//
+// Each feature carries a tippecanoe minzoom of 8, the archive's floor.
 package main
 
 import (
@@ -58,11 +69,11 @@ import (
 	"ratmap/infra/tools/internal/rawjson"
 )
 
-// networks, most important first: a way's rank is its index here.
-var networks = []string{"iwn", "nwn", "rwn", "lwn"}
+// networks, most important first: a way's rank is its index here. Nothing else is kept.
+var networks = []string{"iwn", "nwn", "rwn"}
 
-// minZoom is the tippecanoe minzoom for each network.
-var minZoom = map[string]int{"iwn": 8, "nwn": 8, "rwn": 8, "lwn": 12}
+// minZoom is every feature's tippecanoe minzoom: build-routes.sh's -Z8.
+const minZoom = 8
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--self-test" {
@@ -187,14 +198,14 @@ func walking(r relation) (bool, string) {
 	return true, ""
 }
 
-// level is a route's network, any value other than the four (or none) counting as local.
+// level is a route's network, or "" for a local one: lwn, any other network, or none.
 func level(r relation) string {
 	for _, n := range networks {
 		if r.tags["network"] == n {
 			return n
 		}
 	}
-	return "lwn"
+	return ""
 }
 
 func rank(network string) int {
@@ -245,6 +256,34 @@ func newLabeller(rels map[int64]relation) *labeller {
 		sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
 	}
 	return l
+}
+
+// longer is the nearest parent route (or grandparent, and so on) with a level that is kept,
+// for a local stage of a longer route. Nearest first, then lowest id.
+func (l *labeller) longer(r relation) (relation, bool) {
+	seen := map[int64]bool{r.id: true}
+	for gen := []int64{r.id}; len(gen) > 0; {
+		var next []int64
+		for _, id := range gen {
+			for _, pid := range l.parents[id] {
+				if seen[pid] {
+					continue
+				}
+				seen[pid] = true
+				p, ok := l.rels[pid]
+				if !ok {
+					continue
+				}
+				if level(p) != "" {
+					return p, true
+				}
+				next = append(next, pid)
+			}
+		}
+		sort.Slice(next, func(i, j int) bool { return next[i] < next[j] })
+		gen = next
+	}
+	return relation{}, false
 }
 
 // label gives a route's label and whether it came from a parent.
@@ -322,7 +361,7 @@ func run(relsPath, waysPath, destPath string, out io.Writer) error {
 
 	labels := newLabeller(rels)
 	best := map[int64]choice{}
-	routes, fromParent := 0, 0
+	routes, fromParent, stages := 0, 0, 0
 	skipped := map[string]int{}
 	ids := make([]int64, 0, len(rels))
 	for id := range rels {
@@ -335,12 +374,24 @@ func run(relsPath, waysPath, destPath string, out io.Writer) error {
 			skipped[why]++
 			continue
 		}
-		routes++
+		net := level(r)
 		label, parent := labels.label(r)
+		if net == "" {
+			p, ok := labels.longer(r)
+			if !ok {
+				skipped["local"]++
+				continue
+			}
+			// The longer route's name, or the stage's own where the longer route has none.
+			net, stages = level(p), stages+1
+			if name, _ := labels.label(p); name != "" {
+				label, parent = name, true
+			}
+		}
+		routes++
 		if parent {
 			fromParent++
 		}
-		net := level(r)
 		c := choice{rank: rank(net), id: r.id, network: net, label: label}
 		if label == "" {
 			c.unnamed = 1
@@ -415,7 +466,7 @@ func run(relsPath, waysPath, destPath string, out io.Writer) error {
 	}
 	w := bufio.NewWriterSize(dest, 1<<20)
 	for _, l := range lines {
-		fmt.Fprintf(w, `{"type":"Feature","tippecanoe":{"minzoom":%d},"geometry":{"type":"LineString","coordinates":[`, minZoom[l.network])
+		fmt.Fprintf(w, `{"type":"Feature","tippecanoe":{"minzoom":%d},"geometry":{"type":"LineString","coordinates":[`, minZoom)
 		for i, p := range l.coords {
 			if i > 0 {
 				w.WriteByte(',')
@@ -449,9 +500,9 @@ func run(relsPath, waysPath, destPath string, out io.Writer) error {
 		parts[i] = fmt.Sprintf("%s x%d", n, kept[n])
 		total += kept[n]
 	}
-	fmt.Fprintf(out, "  kept %d ways (%s; %d named) from %d walking routes, %d named after their parent route, joined into %d lines; skipped %d relations that are not walking routes, %d proposed, %d relations and %d ways already seen (continent seams), %d ways on no kept route, %d non-line features\n",
-		total, strings.Join(parts, ", "), named, routes, fromParent, len(lines),
-		skipped["not a route"], skipped["proposed"], relDupes, wayDupes, notOnRoute, notLines)
+	fmt.Fprintf(out, "  kept %d ways (%s; %d named) from %d walking routes (%d of them local stages of a longer route), %d named after their parent route, joined into %d lines; skipped %d local routes, %d relations that are not walking routes, %d proposed, %d relations and %d ways already seen (continent seams), %d ways on no kept route, %d non-line features\n",
+		total, strings.Join(parts, ", "), named, routes, stages, fromParent, len(lines),
+		skipped["local"], skipped["not a route"], skipped["proposed"], relDupes, wayDupes, notOnRoute, notLines)
 	return nil
 }
 
@@ -596,7 +647,7 @@ func selfTest(out io.Writer) error {
 	rels := strings.Join([]string{
 		"r10 Tname=Long%20%Trail,network=nwn,route=hiking,type=superroute Mr11@,r12@",
 		"r11 Tname=Stage%20%1,network=nwn,route=hiking,type=route Mw1@,w2@",
-		"r12 Tname=Stage%20%2,network=nwn,route=hiking,type=route Mw3@",
+		"r12 Tname=Stage%20%2,network=lwn,route=hiking,type=route Mw3@",
 		"r20 Tname=Pilgrim%20%Ways,network=iwn,route=hiking,type=network Mr21@",
 		"r21 Tname=Valley%20%Way,network=iwn,route=hiking,type=route Mw4@",
 		"r30 Tname=Village%20%Loop,network=lwn,route=foot,type=route Mw2@,w5@",
@@ -612,14 +663,13 @@ func selfTest(out io.Writer) error {
 	for _, id := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 1} {
 		ways = append(ways, fmt.Sprintf(line, id, id+1, id))
 	}
-	// Ways 1-3, the trail's two stages, join into one line; 4-7 meet their neighbours
-	// but belong to other routes, so stay apart.
+	// Ways 1-3, the trail's two stages (the second tagged local), join into one line;
+	// 4 and 6 meet their neighbours but belong to other routes, so stay apart. The village
+	// loop and the town walk are local routes, so ways 5 and 7 are not drawn.
 	want := []map[string]any{
 		{"network": "nwn", "name": "Long Trail", "minzoom": 8, "points": 4},
 		{"network": "iwn", "name": "Valley Way", "minzoom": 8, "points": 2},
-		{"network": "lwn", "name": "Village Loop", "minzoom": 12, "points": 2},
 		{"network": "rwn", "name": "102", "minzoom": 8, "points": 2},
-		{"network": "lwn", "name": "Town Walk", "minzoom": 12, "points": 2},
 	}
 
 	dir, err := os.MkdirTemp("", "normalize-routes-")

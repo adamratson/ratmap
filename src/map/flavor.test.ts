@@ -112,7 +112,7 @@ describe('walking routes', () => {
       // tints were 20° and 30° from the water fill. 45° is clear of it.
       const ink = mapInk(theme);
       const { water } = ratmapFlavor(theme);
-      for (const tint of ink.walkRouteTint) expect(hueApart(tint, water)).toBeGreaterThanOrEqual(45);
+      expect(hueApart(ink.walkRouteTint, water)).toBeGreaterThanOrEqual(45);
     });
 
     it(`names them legibly (${theme})`, () => {

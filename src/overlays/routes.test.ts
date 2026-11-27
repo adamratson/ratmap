@@ -39,7 +39,8 @@ const keeps = (layer: Record<string, any>, props: Record<string, unknown>) =>
 const INTERNATIONAL = { network: 'iwn', name: 'E4' };
 const NATIONAL = { network: 'nwn', name: 'West Highland Way' };
 const REGIONAL = { network: 'rwn', name: 'Affric Kintail Way' };
-const LOCAL = { network: 'lwn', name: 'Grosse Scheidegg - Schreckfeld' };
+const LOCAL = { network: 'lwn', name: 'Stargazing Walk at Friars Crag, North Lakes Outdoors' };
+const UNTAGGED = { name: 'Town Walk' };
 
 describe('the route layers', () => {
   it('are the tint, the paths and the names, each before its own anchor, and nothing else', () => {
@@ -52,6 +53,15 @@ describe('the route layers', () => {
 
   it('draw no icons: a route is told by its tint and its name', () => {
     expect(layersFor().filter((a) => a.layer.layout?.['icon-image'] !== undefined)).toEqual([]);
+  });
+
+  it('draw no local route, even from a region downloaded while the archive still had them', () => {
+    // OSM does not say whether a local route is waymarked, and the tint says it is: in
+    // Cumbria most were written-up walks, the National Trust's among them.
+    for (const { layer: l } of layersFor()) {
+      for (const props of [INTERNATIONAL, NATIONAL, REGIONAL]) expect(keeps(l, props), l.id).toBe(true);
+      for (const props of [LOCAL, UNTAGGED]) expect(keeps(l, props), l.id).toBe(false);
+    }
   });
 });
 
@@ -67,27 +77,17 @@ describe('the route tint', () => {
     expect(layer(routesLineLayerId(SOURCE), 13).layer.minzoom).toBe(13);
   });
 
-  it('tints every route, the same at every level above local', () => {
-    for (const props of [INTERNATIONAL, NATIONAL, REGIONAL, LOCAL]) expect(keeps(line, props)).toBe(true);
+  it('tints every route the same, whatever its level', () => {
     const ink = mapInk('light');
     for (const props of [INTERNATIONAL, NATIONAL, REGIONAL]) {
-      expect(color(13, props)).toEqual(styleColor(ink.walkRouteTint[0]));
-      expect(width(13, props)).toBe(width(13, LOCAL));
+      expect(color(13, props)).toEqual(styleColor(ink.walkRouteTint));
+      expect(width(13, props)).toBe(width(13, NATIONAL));
     }
   });
 
-  it('tints local routes fainter, and under the rest, so a longer route can be followed through them', () => {
-    const ink = mapInk('light');
-    expect(color(13, LOCAL)).toEqual(styleColor(ink.walkRouteTint[1]));
-    const key = (props: Record<string, unknown>) =>
-      layoutValue('line', 'line-sort-key', line.layout['line-sort-key'], 13, props) as number;
-    expect(key(NATIONAL)).toBeGreaterThan(key(LOCAL));
-    expect(key(REGIONAL)).toBeGreaterThan(key(LOCAL));
-  });
-
   it('is wider than the grade band, so both show round a graded path', () => {
-    expect(width(12, LOCAL)).toBeGreaterThan(SAC_BAND_WIDTH[0]);
-    expect(width(16, LOCAL)).toBeGreaterThan(SAC_BAND_WIDTH[1]);
+    expect(width(12, NATIONAL)).toBeGreaterThan(SAC_BAND_WIDTH[0]);
+    expect(width(16, NATIONAL)).toBeGreaterThan(SAC_BAND_WIDTH[1]);
   });
 
   it('is opaque, so crowded joins do not build up into dark marks', () => {
@@ -98,11 +98,8 @@ describe('the route tint', () => {
 describe('the routes drawn as paths', () => {
   const { layer: path } = layer(routesPathLayerId(SOURCE));
 
-  it('draw national and regional routes at z10-11, before the paths archive starts', () => {
+  it('draw the routes at z10-11, before the paths archive starts', () => {
     expect(path).toMatchObject({ type: 'line', 'source-layer': 'routes', minzoom: 10, maxzoom: 12 });
-    for (const props of [INTERNATIONAL, NATIONAL, REGIONAL]) expect(keeps(path, props)).toBe(true);
-    // Local routes come in at z12 with the rest of the network.
-    expect(keeps(path, LOCAL)).toBe(false);
   });
 
   it('look like the paths they hand over to: the path ink, dashed, with no casing below z14', () => {
@@ -125,22 +122,14 @@ describe('the route names', () => {
   it('writes along the line, with the region’s other labels', () => {
     expect(labels).toMatchObject({ type: 'symbol', minzoom: 11 });
     expect(labels.layout['symbol-placement']).toBe('line');
-    expect(labels.filter).toEqual(['has', 'name']);
+    expect(keeps(labels, { network: 'nwn' })).toBe(false);
     expect(before).toBe('first-label');
   });
 
-  it('names national and regional routes from z11, local ones from z14', () => {
+  it('names every route from z11', () => {
     expect(text(11, NATIONAL)).toBe('West Highland Way');
     expect(text(11, REGIONAL)).toBe('Affric Kintail Way');
-    expect(text(13, LOCAL)).toBe('');
-    expect(text(14, LOCAL)).toBe('Grosse Scheidegg - Schreckfeld');
-  });
-
-  it('places national and regional names before local ones where they collide', () => {
-    const key = (props: Record<string, unknown>) =>
-      layoutValue('symbol', 'symbol-sort-key', labels.layout['symbol-sort-key'], 14, props) as number;
-    expect(key(NATIONAL)).toBe(key(REGIONAL));
-    expect(key(REGIONAL)).toBeLessThan(key(LOCAL));
+    expect(text(11, INTERNATIONAL)).toBe('E4');
   });
 
   it('is drawn in the route ink, haloed like the other map text', () => {
@@ -151,16 +140,13 @@ describe('the route names', () => {
 });
 
 describe('routeSwatch', () => {
-  it('has a legend entry per tint: a path in the stronger one, a path in the fainter one', () => {
-    expect(ROUTES_LEGEND.map((e) => e.tier)).toEqual(['main', 'local']);
+  it('draws a path in the tint, in the theme’s inks', () => {
+    expect(ROUTES_LEGEND.label).toBe('National or regional route');
     for (const theme of ['light', 'dark'] as const) {
       const ink = mapInk(theme);
-      expect(routeSwatch('main', ink)).toContain(ink.walkRouteTint[0]);
-      expect(routeSwatch('local', ink)).toContain(ink.walkRouteTint[1]);
-      for (const entry of ROUTES_LEGEND) {
-        expect(routeSwatch(entry.tier, ink)).toContain(ink.pathLine);
-        expect(routeSwatch(entry.tier, ink)).not.toContain('<polygon');
-      }
+      expect(routeSwatch(ink)).toContain(ink.walkRouteTint);
+      expect(routeSwatch(ink)).toContain(ink.pathLine);
+      expect(routeSwatch(ink)).not.toContain('<polygon');
     }
   });
 

@@ -69,8 +69,8 @@ const LAYER_ROWS: Record<LayerGroup, { label: string; note: string; swatch: (ink
   },
   routes: {
     label: 'Walking routes',
-    note: 'Named and waymarked routes, from long-distance trails to local walks.',
-    swatch: (ink) => routeSwatch('main', ink),
+    note: 'Long-distance and regional waymarked routes.',
+    swatch: (ink) => routeSwatch(ink),
   },
   boundaries: {
     label: 'Walls, fences and gates',

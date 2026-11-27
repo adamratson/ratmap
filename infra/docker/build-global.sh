@@ -727,15 +727,56 @@ stage_prefetch() {
 #
 # Falls back to "-latest" only when there are no pins at all, i.e. prefetch was skipped
 # (RATMAP_NO_CACHE) or never run, which is the documented unverified-lazy-fetch path.
+#
+# With continents named, those only: the overlay stages pass REGION_CONTINENTS.
 osm_source_urls() {
   local c pin
-  for c in "${CONTINENTS[@]}"; do
+  local -a cs=("$@")
+  [ "${#cs[@]}" -gt 0 ] || cs=("${CONTINENTS[@]}")
+  for c in "${cs[@]}"; do
     if pin="$(pin_lookup "$c")"; then
       echo "$GEOFABRIK_BASE/${pin%%$'\t'*}"
     else
       echo "$GEOFABRIK_BASE/${c}-latest.osm.pbf"
     fi
   done
+}
+
+# The continents some region in the catalogue is cut from, by its osmExtract — what the
+# nine overlay stages (sac, paths, terrain-features, landmarks, detail, parking, huts,
+# routes, access) read, rather than all of CONTINENTS. Their global files reach the app
+# only as region cutouts, so a continent no region lies in is hours of work for nothing:
+# on 2026-11-27 every region was in europe or africa, 40.5 GB of extracts, and the other
+# six were 39.7 GB more (north-america alone 18.2 GB, and hours of the paths stage). Peaks
+# and places still read every continent: the app shows summits and searches places
+# worldwide (peaks-global.pmtiles, places.sqlite), downloaded region or not. From
+# region-osm-sources, which the build scripts use the same way when run by hand.
+region_continents() {
+  local urls url c
+  urls="$(RATMAP_INFRA_DIR="$INFRA_DIR" "$CATALOG_DIR/region-osm-sources")" || return 1
+  while IFS= read -r url; do
+    [ -n "$url" ] || continue
+    c="$(basename "$url")"
+    c="${c%-latest.osm.pbf}"
+    if ! printf '%s\n' "${CONTINENTS[@]}" | grep -qxF -- "$c"; then
+      echo "regions.json: osmExtract $url is not one of this driver's continents" \
+        "(${CONTINENTS[*]})" >&2
+      return 1
+    fi
+    echo "$c"
+  done <<< "$urls"
+}
+
+# load_region_continents — sets REGION_CONTINENTS for an overlay stage, and says which.
+load_region_continents() {
+  local text
+  text="$(region_continents)" || return 1
+  mapfile -t REGION_CONTINENTS <<< "$text"
+  if [ -z "${REGION_CONTINENTS[0]:-}" ]; then
+    echo "no region in regions.json names an osmExtract" >&2
+    return 1
+  fi
+  log "$stage: from the continents the regions are cut from: ${REGION_CONTINENTS[*]}"
 }
 
 ########################################################################
@@ -762,9 +803,11 @@ have_output() {  # have_output <glob...>
 # Only the OSM stages. world and terrain are cut from planets pinned by ETag (lib.sh),
 # and the app names their dated files itself, so a rebuild of either is a release of the
 # app, not something a run should do because it can.
-osm_inputs() {
+osm_inputs() {  # osm_inputs [continent...] — all of CONTINENTS when none are named
   local c pin
-  for c in "${CONTINENTS[@]}"; do
+  local -a cs=("$@")
+  [ "${#cs[@]}" -gt 0 ] || cs=("${CONTINENTS[@]}")
+  for c in "${cs[@]}"; do
     if pin="$(pin_lookup "$c")"; then
       printf '%s\t%s\n' "$c" "$pin"
     else
@@ -773,10 +816,13 @@ osm_inputs() {
   done
 }
 
-# up_to_date <stage> <output> — whether <output> is built from the snapshots pinned now,
-# saying why not when it exists. --force is never up to date.
+# up_to_date <stage> <output> [continent...] — whether <output> is built from the
+# snapshots pinned now (of those continents, or all), saying why not when it exists. A
+# continent added to or dropped from the list counts as a change. --force is never up to
+# date.
 up_to_date() {
   local stage="$1" out="$2" record="$DIST_DIR/.$1.inputs"
+  shift 2
   [ -z "$FORCE" ] && [ -f "$out" ] || return 1
   if [ ! -s "$PIN_FILE" ]; then
     # RATMAP_NO_CACHE, or prefetch never run: the build scripts fetch -latest lazily, and
@@ -789,17 +835,21 @@ up_to_date() {
     log "$stage: built, but with no record of which snapshots — rebuilding"
     return 1
   fi
-  if [ "$(cat "$record")" != "$(osm_inputs)" ]; then
+  if [ "$(cat "$record")" != "$(osm_inputs "$@")" ]; then
     log "$stage: built from other snapshots than the ones pinned now — rebuilding"
-    diff <(cat "$record") <(osm_inputs) | sed -n 's/^[<>] /    /p' | head -n 16 || true
+    diff <(cat "$record") <(osm_inputs "$@") | sed -n 's/^[<>] /    /p' | head -n 16 || true
     return 1
   fi
   log "$stage: already built from the pinned snapshots — --force to redo"
   return 0
 }
 
-# record_inputs <stage> — after a stage has built, note what from.
-record_inputs() { osm_inputs > "$DIST_DIR/.$1.inputs"; }
+# record_inputs <stage> [continent...] — after a stage has built, note what from.
+record_inputs() {
+  local stage="$1"
+  shift
+  osm_inputs "$@" > "$DIST_DIR/.$stage.inputs"
+}
 
 stage_world() {
   if [ -z "$FORCE" ] && have_output "$DIST_DIR/world-catalog-*.pmtiles"; then
@@ -832,7 +882,8 @@ stage_peaks() {
 }
 
 stage_sac() {
-  if up_to_date sac "$DIST_DIR/sac-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date sac "$DIST_DIR/sac-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
@@ -842,12 +893,13 @@ stage_sac() {
   #
   # In ALL_STAGES order this sits between peaks and places, so `global all` gets it right
   # on its own — this note is for anyone naming stages by hand.
-  SAC_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-sac.sh" || return 1
-  record_inputs sac
+  SAC_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-sac.sh" || return 1
+  record_inputs sac "${REGION_CONTINENTS[@]}"
 }
 
 stage_paths() {
-  if up_to_date paths "$DIST_DIR/paths-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date paths "$DIST_DIR/paths-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
@@ -865,87 +917,94 @@ stage_paths() {
   # the number the stage runs with; build-paths.sh works it out the same way when it is
   # run directly, and caps an explicit one either way.
   PATHS_PARALLEL="${RATMAP_PATHS_PARALLEL:-$(workers_for_budget 3 3)}" \
-    PATHS_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-paths.sh" || return 1
-  record_inputs paths
+    PATHS_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-paths.sh" || return 1
+  record_inputs paths "${REGION_CONTINENTS[@]}"
 }
 
 stage_terrain-features() {
-  if up_to_date terrain-features "$DIST_DIR/terrain-features-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date terrain-features "$DIST_DIR/terrain-features-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Scree, shingle, rock and boulders — natural= values Protomaps' OSM ingestion drops
   # outright (see build-terrain-features.sh's own header). Before `regions`, same reason
   # as `sac` and `paths`: build-region.sh cuts each region's own cutout from this file.
-  TERRAIN_FEATURES_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-terrain-features.sh" || return 1
-  record_inputs terrain-features
+  TERRAIN_FEATURES_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-terrain-features.sh" || return 1
+  record_inputs terrain-features "${REGION_CONTINENTS[@]}"
 }
 
 stage_landmarks() {
-  if up_to_date landmarks "$DIST_DIR/landmarks-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date landmarks "$DIST_DIR/landmarks-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Masts, towers, trig pillars and cairns — man_made= POIs Protomaps does not keep (see
   # build-landmarks.sh's own header). Before `regions`, same reason as `terrain-features`.
-  LANDMARKS_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-landmarks.sh" || return 1
-  record_inputs landmarks
+  LANDMARKS_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-landmarks.sh" || return 1
+  record_inputs landmarks "${REGION_CONTINENTS[@]}"
 }
 
 stage_detail() {
-  if up_to_date detail "$DIST_DIR/detail-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date detail "$DIST_DIR/detail-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Walls, fences, power lines, gates, stiles and fords — none of it in the basemap (see
   # build-detail.sh's own header). Before `regions`, same reason as `terrain-features`.
-  DETAIL_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-detail.sh" || return 1
-  record_inputs detail
+  DETAIL_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-detail.sh" || return 1
+  record_inputs detail "${REGION_CONTINENTS[@]}"
 }
 
 stage_parking() {
-  if up_to_date parking "$DIST_DIR/parking-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date parking "$DIST_DIR/parking-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Car parks, the small unnamed ones included — the basemap drops most of those (see
   # build-parking.sh's own header). Before `regions`, same reason as `terrain-features`.
-  PARKING_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-parking.sh" || return 1
-  record_inputs parking
+  PARKING_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-parking.sh" || return 1
+  record_inputs parking "${REGION_CONTINENTS[@]}"
 }
 
 stage_huts() {
-  if up_to_date huts "$DIST_DIR/huts-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date huts "$DIST_DIR/huts-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Huts, shelters, campsites and water, told apart where the basemap cannot (see
   # build-huts.sh's own header). Before `regions`, same reason as `terrain-features`.
-  HUTS_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-huts.sh" || return 1
-  record_inputs huts
+  HUTS_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-huts.sh" || return 1
+  record_inputs huts "${REGION_CONTINENTS[@]}"
 }
 
 stage_routes() {
-  if up_to_date routes "$DIST_DIR/routes-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date routes "$DIST_DIR/routes-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Named walking routes, joined from their relations — the basemap carries none (see
   # build-routes.sh's own header). Before `regions`, same reason as `terrain-features`.
-  ROUTES_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-routes.sh" || return 1
-  record_inputs routes
+  ROUTES_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-routes.sh" || return 1
+  record_inputs routes "${REGION_CONTINENTS[@]}"
 }
 
 stage_access() {
-  if up_to_date access "$DIST_DIR/access-global.pmtiles"; then
+  load_region_continents || return 1
+  if up_to_date access "$DIST_DIR/access-global.pmtiles" "${REGION_CONTINENTS[@]}"; then
     result "already built"
     return 0
   fi
   # Ways tagged private that are open on foot, which the router needs because the basemap
   # carries `access` but not `foot` (see build-access.sh's own header). Before `regions`,
   # same reason as `terrain-features`.
-  ACCESS_SOURCE_URLS="$(osm_source_urls)" "$SCRIPTS_DIR/build-access.sh" || return 1
-  record_inputs access
+  ACCESS_SOURCE_URLS="$(osm_source_urls "${REGION_CONTINENTS[@]}")" "$SCRIPTS_DIR/build-access.sh" || return 1
+  record_inputs access "${REGION_CONTINENTS[@]}"
 }
 
 stage_places() {
@@ -1516,9 +1575,9 @@ trap 'rm -rf "$CATALOG_DIR"' EXIT
 # Its output ("go: downloading ...") only if it fails.
 if ! go_out="$(cd "$INFRA_DIR/scripts/tools" \
        && GOTOOLCHAIN=local go build -trimpath -buildvcs=false -o "$CATALOG_DIR/" \
-            ./cmd/catalog ./cmd/stage-console 2>&1)"; then
+            ./cmd/catalog ./cmd/stage-console ./cmd/region-osm-sources 2>&1)"; then
   printf '%s\n' "$go_out" >&2
-  echo "could not build scripts/tools/cmd/catalog and stage-console" >&2
+  echo "could not build scripts/tools/cmd/catalog, stage-console and region-osm-sources" >&2
   exit 1
 fi
 catalog() { "$CATALOG_DIR/catalog" "$@"; }
@@ -1630,8 +1689,10 @@ for stage in "${stages[@]}"; do
   # The OSM stages read every continent in turn, announcing each with a Source: line;
   # stage-console counts them against this.
   case "$stage" in
-    peaks|sac|paths|terrain-features|landmarks|detail|parking|huts|routes|access|places)
+    peaks|places)
       sources=${#CONTINENTS[@]} ;;
+    sac|paths|terrain-features|landmarks|detail|parking|huts|routes|access)
+      sources="$(region_continents 2>/dev/null | grep -c . || true)" ;;
     *) sources=0 ;;
   esac
   hr

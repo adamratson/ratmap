@@ -324,15 +324,14 @@ export interface MapInk {
    * Named walking routes (src/overlays/routes.ts).
    *
    * Lilac: blue-leaning, so neither the saturated magenta of the planned route nor the SAC
-   * ramp's T6 purple, which is a band, not a corridor. The tints, national and regional
-   * then local, are the opaque corridor round the path from z12 — pale by day, deep at
-   * night, the local one a step nearer the ground. Below z12 a route is drawn in the paths'
-   * own ink. `walkRouteText` names them.
+   * ramp's T6 purple, which is a band, not a corridor. The tint is the opaque corridor
+   * round the path from z12 — pale by day, deep at night. Below z12 a route is drawn in the
+   * paths' own ink. `walkRouteText` names them.
    *
    * They were all teal, which sits beside water's blue: a pale band winding down a valley
    * was a river (day tint #b0ddd9 against water #a9c3cc; at night #1b4846 against #1d3040).
    */
-  walkRouteTint: readonly [string, string];
+  walkRouteTint: string;
   walkRouteText: string;
 }
 
@@ -367,7 +366,7 @@ const DAY_INK: MapInk = {
   boundary: '#7d776e',
   power: '#454a52',
   ford: '#2f6b86',
-  walkRouteTint: ['#cbb6e8', '#d8c8ee'],
+  walkRouteTint: '#cbb6e8',
   walkRouteText: '#62419a', // 7.7:1 on the halo
 };
 
@@ -404,7 +403,7 @@ const NIGHT_INK: MapInk = {
   boundary: '#7a8189',
   power: '#aeb5be',
   ford: '#7fb3c9',
-  walkRouteTint: ['#46385f', '#3c3152'],
+  walkRouteTint: '#46385f',
   walkRouteText: '#b9a0e8', // 8.4:1 on the halo
 };
 

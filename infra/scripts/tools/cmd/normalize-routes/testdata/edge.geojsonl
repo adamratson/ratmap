@@ -28,3 +28,7 @@
 {"type":"Feature","geometry":{"type":"LineString","coordinates":[[51,0],[51,1]]},"properties":{"@type":"way","@id":52,"highway":"path"}}
 {"type":"Feature","geometry":{"type":"LineString","coordinates":[[60,0],[61,0]]},"properties":{"@type":"way","@id":60,"highway":"path"}}
 {"type":"Feature","geometry":{"type":"LineString","coordinates":[[61,0],[60,0]]},"properties":{"@type":"way","@id":61,"highway":"path"}}
+{"type":"Feature","geometry":{"type":"LineString","coordinates":[[70,0],[70,1]]},"properties":{"@type":"way","@id":70,"highway":"path"}}
+{"type":"Feature","geometry":{"type":"LineString","coordinates":[[71,0],[71,1]]},"properties":{"@type":"way","@id":71,"highway":"path"}}
+{"type":"Feature","geometry":{"type":"LineString","coordinates":[[72,0],[72,1]]},"properties":{"@type":"way","@id":72,"highway":"path"}}
+{"type":"Feature","geometry":{"type":"LineString","coordinates":[[73,0],[73,1]]},"properties":{"@type":"way","@id":73,"highway":"path"}}

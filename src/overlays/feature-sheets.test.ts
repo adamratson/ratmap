@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import { SAC_GRADES, sacCssColor } from './sac';
 import type { StatusCentre } from '../ui/status';
 

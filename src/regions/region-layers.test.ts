@@ -493,7 +493,7 @@ describe('addRegionToMap', () => {
 
     const paths = map.layers.find((l) => String(l.id) === `${sid('basemap')}-paths`)!;
     const keeps = (kindDetail: string) =>
-      featureFilter(paths.filter as FilterSpecification).filter({ zoom: 15 }, {
+      featureFilter(paths.filter as FilterSpecification, 'filter').filter({ zoom: 15 }, {
         type: 2,
         properties: { kind: 'path', kind_detail: kindDetail },
       } as never);

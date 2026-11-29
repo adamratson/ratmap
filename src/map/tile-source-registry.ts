@@ -1,4 +1,4 @@
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import { FetchSource, FileSource, PMTiles, Protocol, type Header, type RangeResponse } from 'pmtiles';
 
 // §3's central module. Owns which archive backs each style source, and is the ONLY place

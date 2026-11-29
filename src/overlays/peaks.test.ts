@@ -58,7 +58,7 @@ function pixel(image: Image, x: number, y: number): string {
 
 /** Whether a filter keeps a summit at a zoom, evaluated as MapLibre would. */
 function keeps(filter: unknown, props: Record<string, unknown>, zoom: number): boolean {
-  return featureFilter(filter as FilterSpecification).filter({ zoom }, { type: 1, properties: props } as never);
+  return featureFilter(filter as FilterSpecification, 'filter').filter({ zoom }, { type: 1, properties: props } as never);
 }
 
 describe('formatElevation', () => {
@@ -249,7 +249,7 @@ describe('PEAKS_NOTABILITY_FILTER', () => {
 });
 
 describe('PEAKS_SORT_KEY', () => {
-  const expression = createExpression(PEAKS_SORT_KEY as unknown as ExpressionSpecification);
+  const expression = createExpression(PEAKS_SORT_KEY as unknown as ExpressionSpecification, 'layout.symbol-sort-key');
   if (expression.result !== 'success') throw new Error(JSON.stringify(expression.value));
   const key = (props: Record<string, unknown>) =>
     expression.value.evaluate({ zoom: 10 }, { type: 1, properties: props } as never) as number;

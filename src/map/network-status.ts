@@ -15,7 +15,7 @@ import type { StatusCentre } from '../ui/status';
  * situation. Verified during Phase 3 testing, where a fully offline map still reported
  * `navigator.onLine === true` and produced the wrong banner.
  */
-export function isNetworkFailure(error: Error | undefined): boolean {
+export function isNetworkFailure(error: Pick<Error, 'message'> | undefined): boolean {
   // Matched on message, not on `name === 'TypeError'`: a real style or data bug throws
   // TypeErrors too, and misreporting those as "no connection" would hide actual faults.
   // These three messages are how Chrome, Firefox and Safari respectively report a failed

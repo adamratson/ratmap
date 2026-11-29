@@ -1,4 +1,5 @@
-import maplibregl, { type Map as MLMap } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { Map as MLMap } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { insetOffset, NO_INSET, type ViewInset } from '../map/view-inset';
 

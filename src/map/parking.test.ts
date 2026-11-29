@@ -38,20 +38,20 @@ describe('parkingImage', () => {
 
 describe('supplyParkingIcons', () => {
   function fakeMap() {
-    const handlers: Array<(event: { id: string }) => void> = [];
+    const resolvers: Array<(id: string) => void> = [];
     const images = new Map<string, unknown>();
     const map = {
-      on: vi.fn((_: string, handler: (event: { id: string }) => void) => handlers.push(handler)),
+      setMissingStyleImageResolver: vi.fn((resolver: (id: string) => void) => resolvers.push(resolver)),
       hasImage: vi.fn((id: string) => images.has(id)),
       addImage: vi.fn((id: string, image: unknown) => images.set(id, image)),
     } as unknown as MLMap;
-    return { map, images, fire: (id: string) => handlers.forEach((h) => h({ id })) };
+    return { map, images, fire: (id: string) => resolvers.forEach((resolve) => resolve(id)) };
   }
 
   it('answers a missing parking sign for either theme', () => {
     const { map, images, fire } = fakeMap();
     supplyParkingIcons(map);
-    expect(map.on).toHaveBeenCalledWith('styleimagemissing', expect.any(Function));
+    expect(map.setMissingStyleImageResolver).toHaveBeenCalledWith(expect.any(Function));
 
     fire(parkingIconId('light'));
     fire(parkingIconId('dark'));

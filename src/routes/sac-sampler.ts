@@ -1,5 +1,5 @@
 import { VectorTile } from '@mapbox/vector-tile';
-import Pbf from 'pbf';
+import { PbfReader } from 'pbf';
 import type { PMTiles } from 'pmtiles';
 import { distanceMetres, type LngLat } from './geo';
 import { lngLatToGlobal, type TileCoord } from './path-tiles';
@@ -68,7 +68,7 @@ export function decodeSacLines(
   sourceLayer = SAC_SOURCE_LAYER,
 ): { lines: SacLine[]; extent: number } {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const layer = new VectorTile(new Pbf(data)).layers[sourceLayer];
+  const layer = new VectorTile(new PbfReader(data)).layers[sourceLayer];
   if (!layer) return { lines: [], extent: 4096 };
 
   const extent = layer.extent;

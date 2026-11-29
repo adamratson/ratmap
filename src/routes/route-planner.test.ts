@@ -55,7 +55,7 @@ vi.mock('maplibre-gl', () => {
       this.removed = true;
     }
   }
-  return { default: { Marker }, Marker };
+  return { Marker };
 });
 
 vi.mock('./router', () => ({

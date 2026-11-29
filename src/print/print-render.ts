@@ -1,4 +1,5 @@
-import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 import { declinationLine, magneticField } from '../location/declination';
 import { buildBaseStyle } from '../map/base-style';
 import { applyAllStoredVisibility } from '../map/layers';
@@ -99,6 +100,8 @@ export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Pro
       fadeDuration: 0,
       // So the canvas can be read after the frame that drew it has been presented.
       canvasContextAttributes: { preserveDrawingBuffer: true },
+      // As main.ts: MapLibre 5's overscaling, so the sheet shows what the screen does.
+      zoomLevelsToOverscale: undefined,
     });
     supplyParkingIcons(map);
 

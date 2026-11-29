@@ -1,4 +1,5 @@
-import maplibregl, { type Map as MLMap, type MapMouseEvent } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { Map as MLMap, MapMouseEvent } from 'maplibre-gl';
 import type { LngLat } from './geo';
 import { boundsOf, distanceMetres, formatDistance, nearestPointOnPath, pathLengthMetres } from './geo';
 import { OfflineRouter, type ComputedLeg } from './router';

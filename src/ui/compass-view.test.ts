@@ -153,7 +153,11 @@ describe('the compass panel', () => {
       const { magnetic, distanceM } = expected();
       expect(text('.compass-target-name')).toBe('Carn Mòr Dearg');
       expect(text('.compass-target-figures')).toBe(`${formatBearing(magnetic!)} · ${formatDistance(distanceM)}`);
-      expect(body.querySelector<SVGGElement>('.compass-target')!.style.transform).toBe(`rotate(${magnetic}deg)`);
+      // Compared as a number: jsdom 31, like browsers, serialises the angle rounded
+      // (`rotate(39.7082deg)`), not at the full precision it was set with.
+      const transform = body.querySelector<SVGGElement>('.compass-target')!.style.transform;
+      expect(transform).toMatch(/^rotate\(-?[\d.]+deg\)$/);
+      expect(parseFloat(transform.slice('rotate('.length))).toBeCloseTo(magnetic!, 3);
       view.close();
     });
 

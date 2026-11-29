@@ -1,4 +1,4 @@
-import type { LngLat, Map as MLMap } from 'maplibre-gl';
+import type { LngLat, Map as MLMap, MapMovementEvent } from 'maplibre-gl';
 import { shareOrDownload } from '../app/share-file';
 import type { TileSourceRegistry } from '../map/tile-source-registry';
 import type { RouteRegionOffer } from '../regions/coverage';
@@ -288,7 +288,10 @@ export class PrintController {
         : 'Some of this sheet is outside any one downloaded region, and may print with very little detail there.';
   }
 
-  private readonly moved = (event: { printMove?: number }): void => {
+  // `printMove` is the event data passed to `easeTo` below, which MapLibre copies onto the
+  // movement events it fires (setEventData, util/evented.ts at 6.20.0); its types don't
+  // carry it.
+  private readonly moved = (event: MapMovementEvent & { printMove?: number }): void => {
     // A recentring move ends here, or ended because something else stopped it — a drag,
     // say, which is someone choosing the area again.
     if (this.recentring && event.printMove === this.move) {

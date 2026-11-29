@@ -65,6 +65,10 @@ export interface RegionIndex {
 }
 
 type Sqlite = Sqlite3Static;
+interface SqliteInitOptions {
+  print?: (message: string) => void;
+  printErr?: (message: string) => void;
+}
 
 function openFromBytes(sqlite3: Sqlite, bytes: ArrayBuffer): Database {
   const data = new Uint8Array(bytes);
@@ -174,8 +178,14 @@ export class PlacesSearch {
         // visitor, for a search box most sessions never touch. The wasm itself was already
         // deferred; now the code that loads it is too. See the `sqlite` chunk group in
         // vite.config.ts, which keeps it out of the startup chunk.
+        // The package's own types declare `init()` with no parameters, but the runtime
+        // (3.54.1) forwards its first argument to Emscripten as `Module`, which honours
+        // `print`/`printErr` — that is what keeps SQLite's startup chatter off the console.
         import('@sqlite.org/sqlite-wasm').then(({ default: sqlite3InitModule }) =>
-          sqlite3InitModule({ print: () => {}, printErr: () => {} }) as Promise<Sqlite>,
+          (sqlite3InitModule as (options: SqliteInitOptions) => Promise<Sqlite>)({
+            print: () => {},
+            printErr: () => {},
+          }),
         ),
         fetch(PLACES_DB_URL)
           .then((response) => {

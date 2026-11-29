@@ -46,7 +46,7 @@ export const MAP_CSS_PX_PER_MM = CSS_PX_PER_MM * 2 ** DETAIL_BOOST;
  * Raster resolution of the printed page: 10 px per mm, 254 dpi. Sharp on a home printer,
  * and the map canvas (at most 2770 × 2630 px) stays inside MapLibre's default
  * `maxCanvasSize` of 4096 and the GL limits of any phone this app supports, without which
- * MapLibre quietly lowers the pixel ratio (Map._resize, map.ts).
+ * MapLibre quietly lowers the pixel ratio (Map._getClampedPixelRatio, map.ts at 6.20.0).
  */
 export const PAGE_PX_PER_MM = 10;
 

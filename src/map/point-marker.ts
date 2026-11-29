@@ -1,4 +1,5 @@
-import maplibregl, { type Map as MLMap } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { Map as MLMap } from 'maplibre-gl';
 
 // The point a coordinates sheet is about: a long-press, a right-click or a searched grid
 // reference. Without a mark the sheet named a spot nobody could see on the map

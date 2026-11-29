@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const addProtocolSpy = vi.hoisted(() => vi.fn());
-vi.mock('maplibre-gl', () => ({
-  default: { addProtocol: addProtocolSpy },
-}));
+vi.mock('maplibre-gl', () => ({ addProtocol: addProtocolSpy }));
 
 // FetchSource/FileSource are stubbed: constructing the real ones is harmless but PMTiles
 // would do IO. Protocol is kept real so `add()` is the genuine registration API.

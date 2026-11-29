@@ -44,7 +44,7 @@ function evaluate(
     property
   ];
   if (!spec) throw new Error(`no ${group} property ${layerType}.${property}`);
-  const parsed = createPropertyExpression(value, spec as never);
+  const parsed = createPropertyExpression(value, `${group}.${property}`, spec as never);
   if (parsed.result !== 'success') {
     throw new Error(`${property}: ${parsed.value.map((e) => e.message).join('; ')}`);
   }

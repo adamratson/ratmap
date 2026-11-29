@@ -40,7 +40,7 @@ const { MarkerMock, markerInstances } = vi.hoisted(() => {
   return { MarkerMock, markerInstances };
 });
 
-vi.mock('maplibre-gl', () => ({ default: { Marker: MarkerMock } }));
+vi.mock('maplibre-gl', () => ({ Marker: MarkerMock }));
 
 const { LocationController, LOCATE_ZOOM } = await import('./location');
 

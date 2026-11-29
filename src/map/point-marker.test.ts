@@ -4,31 +4,29 @@ import type { Map as MLMap } from 'maplibre-gl';
 const markers = vi.hoisted(() => [] as Array<{ options: { element: HTMLElement; anchor: string }; lngLat: [number, number]; onMap: boolean }>);
 
 vi.mock('maplibre-gl', () => ({
-  default: {
-    Marker: class {
-      options: { element: HTMLElement; anchor: string };
-      lngLat: [number, number] = [0, 0];
-      onMap = false;
-      constructor(options: { element: HTMLElement; anchor: string }) {
-        this.options = options;
-        markers.push(this);
-      }
-      setLngLat(lngLat: [number, number]) {
-        this.lngLat = lngLat;
-        return this;
-      }
-      getLngLat() {
-        return { lng: this.lngLat[0], lat: this.lngLat[1] };
-      }
-      addTo() {
-        this.onMap = true;
-        return this;
-      }
-      remove() {
-        this.onMap = false;
-        return this;
-      }
-    },
+  Marker: class {
+    options: { element: HTMLElement; anchor: string };
+    lngLat: [number, number] = [0, 0];
+    onMap = false;
+    constructor(options: { element: HTMLElement; anchor: string }) {
+      this.options = options;
+      markers.push(this);
+    }
+    setLngLat(lngLat: [number, number]) {
+      this.lngLat = lngLat;
+      return this;
+    }
+    getLngLat() {
+      return { lng: this.lngLat[0], lat: this.lngLat[1] };
+    }
+    addTo() {
+      this.onMap = true;
+      return this;
+    }
+    remove() {
+      this.onMap = false;
+      return this;
+    }
   },
 }));
 

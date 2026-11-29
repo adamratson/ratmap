@@ -1,5 +1,11 @@
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre 6 is ESM-only and finds its worker at `./maplibre-gl-worker.mjs` next to its own
+// module, a URL built at runtime that Vite cannot see, so the bundled app would ask for a
+// file that was never emitted. `?worker&url` has Vite bundle the worker as an asset of its
+// own (a .js file, so the service worker's precache glob takes it and the map works
+// offline) and hands back its URL. Upstream's Vite instructions, docs/index.md at v6.20.0.
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 // Self-hosted, Latin subset, only the weights style.css uses — see the --font-* tokens.
 // Bundled rather than linked so they precache with the shell and render offline (C7's
 // reasoning, applied to the chrome's fonts rather than the map's glyphs).
@@ -75,6 +81,9 @@ import { coordsGestureUsed, coordsHint, markCoordsGestureUsed } from './ui/hints
 
 // The app's bootstrap: builds the page, the map and the sheet, and wires the feature
 // modules to each other. Anything with logic of its own lives in one of those modules.
+
+// Before any map exists: both this one and the print sheet's take the worker from here.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 // C17: the registry is the single owner of addProtocol/Protocol.add for the whole app.
 const registry = TileSourceRegistry.install();
@@ -306,6 +315,11 @@ const map = new maplibregl.Map({
   // action — so it stays expanded rather than collapsing to an "i" on narrow screens.
   attributionControl: { compact: false },
   style: buildBaseStyle(theme.get(), registry),
+  // MapLibre 5's behaviour, kept through the move to 6, whose default of 4 re-slices
+  // tiles past an archive's maxzoom instead of overscaling them. Upstream says it changes
+  // label placement and what queryRenderedFeatures returns, so adopting it is a decision
+  // of its own rather than a side effect of an upgrade.
+  zoomLevelsToOverscale: undefined,
 });
 
 rememberView(map);
@@ -314,8 +328,7 @@ pointMarker = new PointMarker(map);
 theme.onChange((next) => {
   // Protomaps flavours are whole layer sets, so switching means replacing the style —
   // which drops every source and layer the app added on top of it. `styledata` is the
-  // signal that the replacement has landed; MapLibre has no `style.load` (that is Mapbox
-  // GL JS), checked against the installed typings.
+  // signal that the replacement has landed.
   //
   // Nothing may add a layer between these two lines: the old style's layers are already
   // gone and the new one is not installed yet.

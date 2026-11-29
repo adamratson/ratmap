@@ -1,5 +1,5 @@
 import { VectorTile } from '@mapbox/vector-tile';
-import Pbf from 'pbf';
+import { PbfReader } from 'pbf';
 
 // Reads the walkable network straight out of a downloaded region's basemap PMTiles.
 //
@@ -87,7 +87,7 @@ export function decodePathLines(
   options: DecodeOptions = {},
 ): { lines: PathLine[]; extent: number } {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const vt = new VectorTile(new Pbf(data));
+  const vt = new VectorTile(new PbfReader(data));
   const layer = vt.layers[options.sourceLayer ?? 'roads'];
   if (!layer) return { lines: [], extent: 4096 };
 

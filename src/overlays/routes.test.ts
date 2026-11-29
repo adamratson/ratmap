@@ -34,7 +34,7 @@ const layer = (id: string, minzoom = 0, theme: 'light' | 'dark' = 'light') =>
 /** Whether a layer's filter keeps a route on this network. */
 const keeps = (layer: Record<string, any>, props: Record<string, unknown>) =>
   layer.filter === undefined ||
-  featureFilter(layer.filter as FilterSpecification).filter({ zoom: 11 }, { type: 2, properties: props } as never);
+  featureFilter(layer.filter as FilterSpecification, 'filter').filter({ zoom: 11 }, { type: 2, properties: props } as never);
 
 const INTERNATIONAL = { network: 'iwn', name: 'E4' };
 const NATIONAL = { network: 'nwn', name: 'West Highland Way' };

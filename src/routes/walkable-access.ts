@@ -1,5 +1,5 @@
 import { VectorTile } from '@mapbox/vector-tile';
-import Pbf from 'pbf';
+import { PbfReader } from 'pbf';
 import type { PathLine, TileCoord } from './path-tiles';
 
 // Which of the basemap's private ways a walker may use.
@@ -74,7 +74,7 @@ export function decodeAccessLines(
   sourceLayer = ACCESS_SOURCE_LAYER,
 ): number[][] {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const layer = new VectorTile(new Pbf(data)).layers[sourceLayer];
+  const layer = new VectorTile(new PbfReader(data)).layers[sourceLayer];
   if (!layer) return [];
 
   // Rescaled rather than trusted: global units mix tiles, and two extents on one number

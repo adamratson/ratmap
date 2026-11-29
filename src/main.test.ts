@@ -28,6 +28,7 @@ const { MapMock, mapCtorSpy, handlers, addProtocolSpy, MarkerMock, mapInstances 
       (handlers[event] ??= []).push(cb);
     }
     setStyle(): void {}
+    setMissingStyleImageResolver(): void {}
     getSource(): undefined {
       return undefined;
     }
@@ -95,14 +96,12 @@ const { MapMock, mapCtorSpy, handlers, addProtocolSpy, MarkerMock, mapInstances 
 );
 
 vi.mock('maplibre-gl', () => ({
-  default: {
-    Map: MapMock,
-    Marker: MarkerMock,
-    NavigationControl: navigationControlSpy,
-    ScaleControl: vi.fn(),
-    addProtocol: addProtocolSpy,
-  },
+  Map: MapMock,
   Marker: MarkerMock,
+  NavigationControl: navigationControlSpy,
+  ScaleControl: vi.fn(),
+  addProtocol: addProtocolSpy,
+  setWorkerUrl: vi.fn(),
 }));
 
 const navigationControlSpy = vi.hoisted(() => vi.fn());

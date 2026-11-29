@@ -354,6 +354,81 @@ describe('routing', () => {
     planner.invalidateRegions();
     expect(fakes.clearCache).toHaveBeenCalled();
   });
+
+  describe('when the regions on the device change', () => {
+    const NO_REGION = 'No downloaded region covers both ends of this leg.';
+    /** As the router answers: straight with a reason, or freehand when asked not to snap. */
+    const answer = (from: LngLat, to: LngLat, request?: RouteRequest): ComputedLeg =>
+      request?.snap === false
+        ? { coords: [from, to], distanceM: distanceMetres(from, to), kind: 'straight', wayNames: [], freehand: true }
+        : { coords: [from, to], distanceM: distanceMetres(from, to), kind: 'straight', wayNames: [], reason: NO_REGION };
+
+    it('routes again a leg drawn straight before the regions on disk were read', async () => {
+      // A cold start offline: a tap in the first second, before the restore has listed
+      // what is downloaded, routed over nothing and stayed straight.
+      fakes.computeLeg.mockImplementationOnce(async (from: LngLat, to: LngLat) => answer(from, to));
+      planner.activate();
+      planner.handleMapClick(click(ACHINTEE));
+      planner.handleMapClick(click(SUMMIT));
+      await settle();
+      expect(planner.getDraft().getLegs()[0]).toMatchObject({ kind: 'straight', reason: NO_REGION });
+
+      planner.invalidateRegions();
+      await settle();
+
+      expect(fakes.computeLeg).toHaveBeenCalledTimes(2);
+      expect(planner.getDraft().getLegs()[0]).toMatchObject({ kind: 'snapped' });
+      expect(last()).toMatchObject({ pendingLegs: 0, hasStraightLegs: false });
+    });
+
+    it('leaves a freehand leg straight: it was drawn so on purpose', async () => {
+      fakes.computeLeg.mockImplementation(async (from: LngLat, to: LngLat, request: RouteRequest) =>
+        request.snap === false ? answer(from, to, request) : snapped(from, to),
+      );
+      planner.activate();
+      planner.handleMapClick(click(ACHINTEE));
+      planner.setSnapToPath(false);
+      planner.handleMapClick(click(SUMMIT));
+      await settle();
+      fakes.computeLeg.mockClear();
+
+      planner.invalidateRegions();
+      await settle();
+
+      expect(fakes.computeLeg).not.toHaveBeenCalled();
+      expect(planner.getDraft().getLegs()[0]).toMatchObject({ kind: 'straight', freehand: true });
+    });
+
+    it('leaves an opened route as it was saved, straight legs and all (C10)', async () => {
+      const waypoints = [
+        { id: 'a', lng: ACHINTEE[0], lat: ACHINTEE[1] },
+        { id: 'b', lng: SUMMIT[0], lat: SUMMIT[1] },
+      ];
+      planner.load({ id: 'r1', name: 'Saved', coords: [ACHINTEE, SUMMIT], waypoints, legs: [answer(ACHINTEE, SUMMIT)] });
+
+      planner.invalidateRegions();
+      await settle();
+
+      expect(fakes.computeLeg).not.toHaveBeenCalled();
+      expect(planner.getDraft().getLegs()[0]).toMatchObject({ kind: 'straight' });
+    });
+
+    it('leaves the line being followed alone', async () => {
+      fakes.computeLeg.mockImplementationOnce(async (from: LngLat, to: LngLat) => answer(from, to));
+      planner.activate();
+      planner.handleMapClick(click(ACHINTEE));
+      planner.handleMapClick(click(SUMMIT));
+      await settle();
+      planner.startFollowing();
+      fakes.computeLeg.mockClear();
+
+      planner.invalidateRegions();
+      await settle();
+
+      expect(fakes.computeLeg).not.toHaveBeenCalled();
+      expect(planner.getDraft().getLegs()[0]).toMatchObject({ kind: 'straight' });
+    });
+  });
 });
 
 describe('opening a saved or imported route', () => {

@@ -1,7 +1,7 @@
 import maplibregl, { type Map as MLMap, type MapMouseEvent } from 'maplibre-gl';
 import type { LngLat } from './geo';
 import { boundsOf, distanceMetres, formatDistance, nearestPointOnPath, pathLengthMetres } from './geo';
-import { OfflineRouter } from './router';
+import { OfflineRouter, type ComputedLeg } from './router';
 import { RouteDraft, type LegSlot, type Waypoint } from './route-model';
 import {
   addRouteLayers,
@@ -320,6 +320,8 @@ export class RoutePlanner {
   private received: (ReceivedLink & { draft: RouteDraft }) | null = null;
 
   private follower: RouteFollower | null = null;
+  /** Legs this planner's router computed since the page loaded: see invalidateRegions. */
+  private readonly routedHere = new WeakSet<ComputedLeg>();
   private followState: FollowState | null = null;
   /** Last GPS fix, kept regardless of follow state so the plan panel can show it too. */
   private currentPosition: LngLat | null = null;
@@ -451,6 +453,23 @@ export class RoutePlanner {
     this.samplers.clear();
     this.sacSamplers.clear();
     this.avalancheSamplers.clear();
+
+    // And route again what fell back to a straight line before: a leg tapped in before the
+    // regions on disk had been read — the first second of a cold start, offline — came back
+    // "No downloaded region covers both ends of this leg" and stayed straight for good.
+    // Only legs routed here, since the page loaded: a saved, imported or shared route's
+    // legs are its record (C10), and routing one again would change it under its owner. Not
+    // while following, which walks the line it started on. Freehand legs are straight on
+    // purpose. A leg still being worked out is started again too, without the old caches.
+    const retried = this.follower
+      ? 0
+      : this.draft.forgetLegs(
+          (leg) => leg.kind === 'straight' && leg.freehand !== true && this.routedHere.has(leg),
+        );
+    if (retried > 0 || this.inflight) {
+      void this.recompute();
+      return;
+    }
     void this.refreshProfile();
   }
 
@@ -953,6 +972,7 @@ export class RoutePlanner {
         });
 
         if (controller.signal.aborted) return;
+        this.routedHere.add(leg);
         this.draft.setLeg(index, leg);
         this.renderGeometry();
         this.emit();

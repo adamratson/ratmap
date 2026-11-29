@@ -98,6 +98,20 @@ export class RouteDraft {
     ];
   }
 
+  /**
+   * Put the legs `where` picks back to be computed, and say how many. Not an edit: the
+   * waypoints stay put and nothing goes on the undo stack.
+   */
+  forgetLegs(where: (leg: ComputedLeg) => boolean): number {
+    let forgotten = 0;
+    this.legs = this.legs.map((leg) => {
+      if (leg === null || !where(leg)) return leg;
+      forgotten++;
+      return null;
+    });
+    return forgotten;
+  }
+
   setLeg(index: number, leg: ComputedLeg): void {
     // Guarded because legs arrive asynchronously: a result can land after the waypoint it
     // belonged to was deleted, and writing it back would resurrect a leg that no longer

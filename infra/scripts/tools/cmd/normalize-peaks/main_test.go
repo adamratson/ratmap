@@ -164,3 +164,31 @@ func lines(t *testing.T, path string) [][]byte {
 	}
 	return out
 }
+
+// A peak on a continent seam comes in twice, once from each continent's export
+// (build-peaks.sh concatenates them): the first copy goes out, the second is counted. One
+// without `@id` is never taken for a repeat, and an id is not confused with a name.
+func TestDropsRepeatedIDs(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in.geojsonl"), filepath.Join(dir, "out.geojsonl")
+	if err := os.WriteFile(in, []byte(strings.Join([]string{
+		`{"type":"Feature","geometry":{"type":"Point","coordinates":[42.4,43.3]},"properties":{"@id":101,"natural":"peak","ele":"5642"}}`,
+		`{"type":"Feature","geometry":{"type":"Point","coordinates":[42.4,43.3]},"properties":{"@id":101,"natural":"peak","ele":"5643"}}`,
+		`{"type":"Feature","geometry":{"type":"Point","coordinates":[1,1]},"properties":{"natural":"peak"}}`,
+		`{"type":"Feature","geometry":{"type":"Point","coordinates":[1,1]},"properties":{"natural":"peak"}}`,
+		`{"type":"Feature","geometry":{"type":"Point","coordinates":[2,2]},"properties":{"@id":102,"name":"101"}}`,
+	}, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var report bytes.Buffer
+	if err := run(in, out, &report); err != nil {
+		t.Fatal(err)
+	}
+	if want := "normalize-peaks: 4 features, 1 with usable ele, 0 unparseable ele dropped, 0 munros, 1 already seen (continent seams)\n"; report.String() != want {
+		t.Errorf("report %q, want %q", report.String(), want)
+	}
+	got := lines(t, out)
+	if len(got) != 4 || !bytes.Contains(got[0], []byte(`"ele":5642`)) {
+		t.Errorf("want the first copy kept and the rest through:\n%s", bytes.Join(got, []byte("\n")))
+	}
+}

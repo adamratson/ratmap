@@ -1648,49 +1648,15 @@ textarea {
   border-color: var(--ctrl-border);
 }
 
-/* --- Position readout ------------------------------------------------------------------
-   The fix as a grid reference and lat/long (src/location/position-readout.ts). A MapLibre
-   bottom-left control, so it sits on the scale bar and follows the sheet with it. The
-   map's own overlay surface, as the detail notice uses: legible over any map. */
-.maplibregl-ctrl.position-readout {
-  /* Clear of the detail notice, which sits bottom-centre 3rem tall above the sheet
-     (#detail-notice) and on a phone is wide enough to reach under this. */
-  margin: 0 0 1.65rem 10px;
-  max-width: calc(100vw - 5rem);
+/* --- Point marker (src/map/point-marker.ts) -------------------------------------------
+   The coordinates sheet's point. Takes no taps, so the map under it still does. */
+.point-marker {
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.5px var(--shadow-strong));
 }
 
-.maplibregl-ctrl.position-readout[hidden] {
-  display: none;
-}
-
-.position-readout button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.1rem;
-  min-height: 2.75rem;
-  padding: 0.35rem 0.6rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--overlay-surface);
-  color: var(--overlay-text);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.position-gridref {
-  font-size: 0.95rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.position-latlng {
-  font-size: 0.7rem;
-  opacity: 0.8;
-  white-space: pre;
+.point-marker svg {
+  display: block;
 }
 
 /* --- Compass panel (src/ui/compass-view.ts) ------------------------------------------ */

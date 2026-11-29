@@ -120,11 +120,24 @@ OUT="$DIST_DIR/sac-global.pmtiles"
 # five-hour stage instead of 177 MB.
 # -t: tippecanoe writes its temp files to /tmp whatever TMPDIR says, which in the
 # image is the container's own layer, not /work. See build-paths.sh.
-tippecanoe -o "$OUT" -t "$WORK_DIR" -Z12 -z15 \
+#
+# Tiled in the work directory and moved into dist/ after, as every other stage is: see
+# move_into_dist in lib.sh. This was the one left writing to OUT directly, and the
+# 2026-11-28 global run, the first to rebuild it over an existing archive, failed here at
+# once with "tippecanoe: async: file is not a database". tippecanoe opens a SQLite
+# database at the output path; --force unlinks the path first but never checks that it
+# worked, and when it doesn't, the old PMTiles archive is what it opens. That is the only
+# way to get the message (reproduced: a rebuild over an archive works, the same rebuild
+# in a directory that refuses the unlink fails like this). In the work directory there is
+# nothing to unlink. Should dist/ still refuse to let the archive be replaced, the move
+# fails with mv's own error, naming the file. A failed or killed build also no longer
+# leaves a half-written file at OUT.
+tippecanoe -o "$WORK_DIR/sac-global.pmtiles" -t "$WORK_DIR" -Z12 -z15 \
   --include=t --include=name \
   -l sac -n "ratmap SAC grades" \
   --drop-densest-as-needed --progress-interval=10 --force \
   "$WORK_DIR/sac-final.geojsonl"
+move_into_dist "$WORK_DIR/sac-global.pmtiles" "$OUT"
 
 pmtiles show "$OUT"
 echo "Built $OUT"

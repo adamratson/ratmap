@@ -34,6 +34,7 @@ import {
 import { addPeaksLayer, peakAt } from './overlays/peaks';
 import { sacPathAt } from './overlays/sac';
 import { setUpLocation } from './location/location-ui';
+import { PointMarker } from './map/point-marker';
 import { NO_INSET, type ViewInset } from './map/view-inset';
 import { readLastView, rememberView } from './map/last-view';
 import type { PeakProperties } from './overlays/peaks';
@@ -62,7 +63,6 @@ import { CompassView } from './ui/compass-view';
 import { bearingTo, type Fix } from './location/bearing';
 import { fieldNear } from './location/declination';
 import { gridReference } from './location/grid-ref';
-import { PositionReadout } from './location/position-readout';
 import { renderLayersView } from './ui/layers-view';
 import { renderLegend } from './ui/legend-view';
 import { isCoarsePointer, prefersDockedSheet } from './ui/pointer';
@@ -202,12 +202,17 @@ function cardBearing(lngLat: maplibregl.LngLat, name: string): CardBearing {
 
 const compassViewButton = document.querySelector<HTMLButtonElement>('#compass-view-btn')!;
 
+/** Where the coordinates sheet's point is, while it is open. Made once the map is. */
+let pointMarker: PointMarker | null = null;
+
 const views = new SheetViews({
   sheet,
   chipsHost: sheet.peek.querySelector<HTMLDivElement>('#chips')!,
   // Lit while its panel is open, as a chip is.
   iconButtons: { compass: compassViewButton },
   onViewChange: (view) => {
+    // The pin goes with its sheet, however that is left.
+    if (view !== 'coords') pointMarker?.hide();
     // The sensor runs only while there is a dial to turn.
     if (view !== 'compass') compassView.close();
     if (view === 'print') printer?.show();
@@ -304,6 +309,7 @@ const map = new maplibregl.Map({
 });
 
 rememberView(map);
+pointMarker = new PointMarker(map);
 
 theme.onChange((next) => {
   // Protomaps flavours are whole layer sets, so switching means replacing the style —
@@ -335,12 +341,6 @@ compassViewButton.addEventListener('click', () =>
   views.toggle('compass', () => views.open('compass', (body) => compassView.open(body))),
 );
 
-// The fix as a grid reference and lat/long, while there is one. Added after the scale bar:
-// MapLibre stacks bottom controls upwards, so it sits just above it.
-const positionReadout = new PositionReadout({
-  onSelect: ([lng, lat]) => showCoordsSheet(new maplibregl.LngLat(lng, lat)),
-});
-map.addControl(positionReadout, 'bottom-left');
 
 // Debug handle. Lets the e2e suite assert on real style state (which layers and sources
 // actually exist) rather than inferring it from screenshots, and is genuinely useful from
@@ -750,7 +750,13 @@ function onSearchResult(result: SearchResult): void {
   });
 }
 
-function showCoordsSheet(tapped: maplibregl.LngLat, { focus = false } = {}): void {
+/**
+ * The coordinates sheet for a point, with a pin on it. `yours` for your own position — the
+ * location dot, or the locate button — which has neither: the dot already marks it (a pin
+ * on top of it was two marks for one place), and a bearing from you to where you already
+ * are has nowhere to go.
+ */
+function showCoordsSheet(tapped: maplibregl.LngLat, { focus = false, yours = false } = {}): void {
   // A tap on a repeated world copy reports a longitude past ±180, which the sheet would
   // otherwise show, copy, save and hand to other apps as it stands.
   const lngLat = tapped.wrap();
@@ -764,11 +770,20 @@ function showCoordsSheet(tapped: maplibregl.LngLat, { focus = false } = {}): voi
         status,
         elevation,
         route,
-        bearing: cardBearing(lngLat, gridReference(lngLat.lng, lngLat.lat)?.text ?? `${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`),
+        ...(yours
+          ? {}
+          : {
+              bearing: cardBearing(
+                lngLat,
+                gridReference(lngLat.lng, lngLat.lat)?.text ?? `${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`,
+              ),
+            }),
         ...(avalanche ? { avalanche } : {}),
       }),
     { focus },
   );
+  if (yours) pointMarker?.hide();
+  else pointMarker?.show([lngLat.lng, lngLat.lat]);
 }
 
 /**
@@ -912,9 +927,14 @@ const locationUi = setUpLocation({
   status,
   onPosition: (lngLat) => planner.updatePosition(lngLat),
   onPositionUnavailable: () => planner.positionUnavailable(),
-  onDotClick: ([lng, lat]) => showCoordsSheet(new maplibregl.LngLat(lng, lat)),
-  onStateChange: (state, following) => {
-    positionReadout.update(state, following);
+  onDotClick: ([lng, lat]) => showCoordsSheet(new maplibregl.LngLat(lng, lat), { yours: true }),
+  // Where you are, as if you had picked the spot on the map yourself: the same sheet a
+  // long-press or right-click opens, and not while editing a route, where neither does.
+  // It used to be a grid-reference chip in the corner, standing for as long as the dot.
+  onLocated: ([lng, lat]) => {
+    if (!planner.isEditing()) showCoordsSheet(new maplibregl.LngLat(lng, lat), { yours: true });
+  },
+  onStateChange: () => {
     compassView.positionChanged();
   },
 });

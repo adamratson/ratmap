@@ -16,14 +16,17 @@ export interface LocationUiOptions {
   onPosition: (lngLat: [number, number]) => void;
   /** The location dot was tapped. */
   onDotClick: (lngLat: [number, number]) => void;
+  /**
+   * The locate button found you: the first fix after it was pressed, or the fix there
+   * already was. Only for the button — not for a route being followed, nor for anything
+   * that watches the position without asking where you are.
+   */
+  onLocated?: (lngLat: [number, number]) => void;
   viewInset?: () => ViewInset;
   /** No fix is coming: location refused, or failing. */
   onPositionUnavailable?: () => void;
-  /**
-   * Every change of state, and whether the locate button is on (following), for whatever
-   * shows the fix itself (the position readout).
-   */
-  onStateChange?: (state: LocationState, following: boolean) => void;
+  /** Every change of state. */
+  onStateChange?: (state: LocationState) => void;
 }
 
 export interface LocationUi {
@@ -43,6 +46,7 @@ export function setUpLocation({
   status,
   onPosition,
   onDotClick,
+  onLocated,
   viewInset,
   onPositionUnavailable,
   onStateChange,
@@ -82,11 +86,17 @@ export function setUpLocation({
     void heading.start();
   };
 
+  /** Set by a press of the button, until the fix it asked for arrives or cannot. */
+  let locating = false;
+
   button.addEventListener('click', () => {
     if (location.isFollowing()) {
+      locating = false;
       location.stop();
       heading.stop();
     } else {
+      // Before start(): already watching, it reports the fix there is at once.
+      locating = true;
       start();
     }
   });
@@ -95,8 +105,16 @@ export function setUpLocation({
   map.on('dragstart', () => location.cancelFollow());
 
   function renderLocationState(state: LocationState): void {
-    onStateChange?.(state, location.isFollowing());
+    onStateChange?.(state);
     button.classList.toggle('active', location.isFollowing());
+
+    if (locating && state.status === 'tracking') {
+      locating = false;
+      onLocated?.([state.position.coords.longitude, state.position.coords.latitude]);
+    } else if (state.status !== 'locating' && state.status !== 'tracking') {
+      // Refused, failing or stopped: no fix is coming for this press.
+      locating = false;
+    }
 
     // Route following runs off the same watch as the location dot rather than starting a
     // second one: two concurrent watchPosition calls double the GPS wake-ups for no extra

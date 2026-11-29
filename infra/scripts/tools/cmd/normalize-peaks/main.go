@@ -22,6 +22,11 @@
 //
 // Streamed, a line at a time: a planet-scale peaks export is ~1.2 M features.
 //
+// A feature whose `@id` (osmium export -a id) has already been seen is dropped and counted.
+// build-peaks.sh exports each continent on its own and concatenates the results, so a peak
+// on a continent seam arrives twice; the first copy wins. That is the concatenated export
+// standing in for `osmium merge`, which cannot merge the continents: see build-peaks.sh.
+//
 // Only the members that change are edited (internal/jsonedit), leaving osmium's text
 // around them.
 package main
@@ -59,7 +64,7 @@ func main() {
 	}
 }
 
-type counts struct{ total, keptEle, droppedEle, munros int }
+type counts struct{ total, keptEle, droppedEle, munros, duplicated int }
 
 func run(srcPath, destPath string, out io.Writer) error {
 	src, err := os.Open(srcPath)
@@ -75,18 +80,26 @@ func run(srcPath, destPath string, out io.Writer) error {
 	r := bufio.NewReaderSize(src, 1<<20)
 
 	var c counts
+	seen := map[string]struct{}{}
 	for n := 1; ; n++ {
 		raw, rerr := r.ReadBytes('\n')
 		// RFC8142 puts an RS (0x1e) before each record. Our callers turn that off, but
 		// stripping it anyway means this also works on a plain geojsonseq export.
 		if line := bytes.TrimSpace(bytes.TrimLeft(raw, "\x1e")); len(line) > 0 {
-			edited, err := normalize(line, &c)
+			dup, err := repeated(line, seen)
+			if dup {
+				c.duplicated++
+			} else if err == nil {
+				var edited []byte
+				if edited, err = normalize(line, &c); err == nil {
+					w.Write(edited)
+					w.WriteByte('\n')
+				}
+			}
 			if err != nil {
 				dest.Close()
 				return fmt.Errorf("%s: line %d: %w", srcPath, n, err)
 			}
-			w.Write(edited)
-			w.WriteByte('\n')
 		}
 		if rerr == io.EOF {
 			break
@@ -103,9 +116,47 @@ func run(srcPath, destPath string, out io.Writer) error {
 	if err := dest.Close(); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "normalize-peaks: %d features, %d with usable ele, %d unparseable ele dropped, %d munros\n",
-		c.total, c.keptEle, c.droppedEle, c.munros)
+	fmt.Fprintf(out, "normalize-peaks: %d features, %d with usable ele, %d unparseable ele dropped, %d munros, "+
+		"%d already seen (continent seams)\n", c.total, c.keptEle, c.droppedEle, c.munros, c.duplicated)
 	return nil
+}
+
+// repeated reports whether the feature's `@id` is one already seen, and records it if
+// not. `@id`, not `id`: that is the key osmium export -a id writes (normalize-sac found
+// reading `id` deduplicated nothing). A feature with no `@id` is never a repeat. A line
+// this cannot read is left to normalize, which says what is wrong with it.
+func repeated(line []byte, seen map[string]struct{}) (bool, error) {
+	if !json.Valid(line) {
+		return false, nil
+	}
+	top, err := jsonedit.Parse(line, 0)
+	if err != nil {
+		return false, nil
+	}
+	pi, err := top.Find("properties")
+	if err != nil || pi < 0 {
+		return false, nil
+	}
+	if v := top.Value(line, pi); len(v) == 0 || v[0] != '{' {
+		return false, nil
+	}
+	props, err := jsonedit.Parse(line, top.Members[pi].ValueStart)
+	if err != nil {
+		return false, nil
+	}
+	ii, err := props.Find("@id")
+	if err != nil || ii < 0 {
+		return false, nil
+	}
+	id := string(bytes.TrimSpace(props.Value(line, ii)))
+	if id == "null" {
+		return false, nil
+	}
+	if _, dup := seen[id]; dup {
+		return true, nil
+	}
+	seen[id] = struct{}{}
+	return false, nil
 }
 
 // normalize edits one feature's properties: `ele` parsed or deleted, `lists` set.

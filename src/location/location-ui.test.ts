@@ -106,17 +106,63 @@ describe('the locate button', () => {
     expect(fakes.controller!.cancelFollow).toHaveBeenCalled();
   });
 
-  it('tells whatever shows the fix whether the button is on', () => {
-    const onStateChange = vi.fn();
-    const map = { on: () => {}, getCenter: () => ({ lng: 0, lat: 0 }) };
-    setUpLocation({ map: map as unknown as MLMap, button, status, onPosition, onDotClick, onStateChange });
+  describe('saying where you are', () => {
+    let onLocated: Mock<(lngLat: [number, number]) => void>;
+    let ui: ReturnType<typeof setUpLocation>;
     const fix: LocationState = { status: 'tracking', position: position(-5, 56.8) };
 
-    report(fix);
-    expect(onStateChange).toHaveBeenLastCalledWith(fix, false);
-    fakes.controller!.following = true;
-    report(fix);
-    expect(onStateChange).toHaveBeenLastCalledWith(fix, true);
+    beforeEach(() => {
+      onLocated = vi.fn();
+      button = document.createElement('button');
+      const map = { on: () => {}, getCenter: () => ({ lng: 0, lat: 0 }) };
+      ui = setUpLocation({ map: map as unknown as MLMap, button, status, onPosition, onDotClick, onLocated });
+    });
+
+    it('says where you are on the first fix after the button is pressed, once', () => {
+      button.click();
+      report({ status: 'locating' });
+      expect(onLocated).not.toHaveBeenCalled();
+
+      report(fix);
+      report({ status: 'tracking', position: position(-5.1, 56.9) });
+
+      expect(onLocated).toHaveBeenCalledTimes(1);
+      expect(onLocated).toHaveBeenCalledWith([-5, 56.8]);
+    });
+
+    it('says so again on the next press, from the fix there already is', () => {
+      button.click();
+      report(fix);
+      fakes.controller!.following = false; // a pan dropped following; the dot stayed
+      button.click();
+      report(fix);
+
+      expect(onLocated).toHaveBeenCalledTimes(2);
+    });
+
+    it('says nothing for a fix nobody pressed the button for', () => {
+      // Following a route starts the dot too, and the planner's "from my location" watches.
+      ui.start();
+      report(fix);
+      expect(onLocated).not.toHaveBeenCalled();
+    });
+
+    it('lets a press go when no fix is coming', () => {
+      button.click();
+      report({ status: 'denied' });
+      report(fix);
+
+      expect(onLocated).not.toHaveBeenCalled();
+    });
+
+    it('lets a press go when the button is turned off before the fix', () => {
+      button.click();
+      button.click();
+      report({ status: 'idle' });
+      report(fix);
+
+      expect(onLocated).not.toHaveBeenCalled();
+    });
   });
 
   it('says what it will do next, as its label', () => {

@@ -9,7 +9,7 @@ require_cmd tippecanoe
 # is hours into a planet run.
 require_cmd go
 
-# Space-separated .osm.pbf URLs to build from; multiple URLs are merged before filtering.
+# Space-separated .osm.pbf URLs to build from; each is filtered and exported on its own.
 #
 # For a real global peaks-global.pmtiles, override with Geofabrik's continent extracts —
 # that's tens of GB combined and will take a long time, run it somewhere with disk and
@@ -66,19 +66,27 @@ done
 # (osmium tags-filter keeps every tag on a matching object, it doesn't project down to the
 # filter tags), so no extra filter expression is needed here — normalize-peaks reads it
 # straight off the export.
-if [ "${#filtered_pbfs[@]}" -gt 1 ]; then
-  echo "Merging ${#filtered_pbfs[@]} filtered extracts"
-  osmium merge "${filtered_pbfs[@]}" -o "$WORK_DIR/peaks-raw.osm.pbf" --overwrite
-else
-  cp "${filtered_pbfs[0]}" "$WORK_DIR/peaks-raw.osm.pbf"
-fi
-
+#
+# Each filtered extract is exported on its own and the exports concatenated, not
+# `osmium merge`d into one PBF first: the continent-seam trap build-sac.sh describes. The
+# continents are dated snapshots resolved separately (asia-261126 beside europe-261127),
+# so a node on a seam that was edited in between is in two files at two versions. The
+# merge passes that through as a history file, and `osmium export` refuses it: "Node ID
+# twice in input". That stopped the 2026-11-28 global run's peaks stage, after the
+# planet's peaks had built this way on earlier snapshots by luck. normalize-peaks drops
+# the second copy by `@id`, which `-a id` writes.
+#
 # Line-delimited, not a single GeoJSON document: at planet scale this file is ~1.2 M
 # features and every consumer below streams it instead of loading it whole. `-f` is
 # explicit because osmium doesn't infer the format from a .geojsonl suffix, and
 # `print_record_separator=false` drops the RFC8142 RS byte so each line is plain JSON.
-osmium export "$WORK_DIR/peaks-raw.osm.pbf" -o "$WORK_DIR/peaks.geojsonl" \
-  -f geojsonseq -x print_record_separator=false --overwrite -a id
+: > "$WORK_DIR/peaks.geojsonl"
+for pbf in "${filtered_pbfs[@]}"; do
+  osmium export "$pbf" -o "$WORK_DIR/part.geojsonl" \
+    -f geojsonseq -x print_record_separator=false --overwrite -a id
+  cat "$WORK_DIR/part.geojsonl" >> "$WORK_DIR/peaks.geojsonl"
+  rm -f "$WORK_DIR/part.geojsonl"
+done
 
 # Clean the free-text OSM `ele` into a real number before tiling — see
 # tools/cmd/normalize-peaks.

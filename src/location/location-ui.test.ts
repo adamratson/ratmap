@@ -106,6 +106,19 @@ describe('the locate button', () => {
     expect(fakes.controller!.cancelFollow).toHaveBeenCalled();
   });
 
+  it('tells whatever shows the fix whether the button is on', () => {
+    const onStateChange = vi.fn();
+    const map = { on: () => {}, getCenter: () => ({ lng: 0, lat: 0 }) };
+    setUpLocation({ map: map as unknown as MLMap, button, status, onPosition, onDotClick, onStateChange });
+    const fix: LocationState = { status: 'tracking', position: position(-5, 56.8) };
+
+    report(fix);
+    expect(onStateChange).toHaveBeenLastCalledWith(fix, false);
+    fakes.controller!.following = true;
+    report(fix);
+    expect(onStateChange).toHaveBeenLastCalledWith(fix, true);
+  });
+
   it('says what it will do next, as its label', () => {
     button.click();
     report({ status: 'locating' });

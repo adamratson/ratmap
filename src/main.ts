@@ -913,8 +913,8 @@ const locationUi = setUpLocation({
   onPosition: (lngLat) => planner.updatePosition(lngLat),
   onPositionUnavailable: () => planner.positionUnavailable(),
   onDotClick: ([lng, lat]) => showCoordsSheet(new maplibregl.LngLat(lng, lat)),
-  onStateChange: (state) => {
-    positionReadout.update(state);
+  onStateChange: (state, following) => {
+    positionReadout.update(state, following);
     compassView.positionChanged();
   },
 });

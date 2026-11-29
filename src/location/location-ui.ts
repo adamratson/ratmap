@@ -19,8 +19,11 @@ export interface LocationUiOptions {
   viewInset?: () => ViewInset;
   /** No fix is coming: location refused, or failing. */
   onPositionUnavailable?: () => void;
-  /** Every change of state, for whatever shows the fix itself (the position readout). */
-  onStateChange?: (state: LocationState) => void;
+  /**
+   * Every change of state, and whether the locate button is on (following), for whatever
+   * shows the fix itself (the position readout).
+   */
+  onStateChange?: (state: LocationState, following: boolean) => void;
 }
 
 export interface LocationUi {
@@ -92,7 +95,7 @@ export function setUpLocation({
   map.on('dragstart', () => location.cancelFollow());
 
   function renderLocationState(state: LocationState): void {
-    onStateChange?.(state);
+    onStateChange?.(state, location.isFollowing());
     button.classList.toggle('active', location.isFollowing());
 
     // Route following runs off the same watch as the location dot rather than starting a

@@ -6,8 +6,13 @@ import type { LocationState } from './location';
 // guidebook and a mountain rescue call all use in Britain — then latitude and longitude,
 // and how good the fix is.
 //
-// Only while there is a fix. Before one, or after the location button has been turned off,
-// a figure here would be a stale position presented as a current one.
+// Only while the locate button is on and there is a fix: it answers "where am I?", and
+// pressing the button is asking that. Before a fix, or after the button has been turned
+// off, a figure here would be a stale position presented as a current one. And not while
+// the dot is live for something else — after a pan away (which drops following), or for
+// the planner's "from my location" or a card's compass bearing, which watch without the
+// button: there it sat in the corner for the rest of the session (2026-11-27). The dot
+// itself still opens the same sheet when tapped.
 //
 // A MapLibre control in the bottom-left corner, so it stacks above the scale bar and rides
 // up with the sheet exactly as the scale and attribution do (style.css), rather than
@@ -58,10 +63,10 @@ export class PositionReadout implements IControl {
     this.button = null;
   }
 
-  /** Follow the location state: shown while tracking, hidden otherwise. */
-  update(state: LocationState): void {
+  /** Follow the location state: shown while tracking with the locate button on, hidden otherwise. */
+  update(state: LocationState, following: boolean): void {
     if (!this.container || !this.button) return;
-    if (state.status !== 'tracking') {
+    if (state.status !== 'tracking' || !following) {
       this.container.hidden = true;
       this.lngLat = null;
       return;

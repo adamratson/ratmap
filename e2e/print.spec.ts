@@ -109,6 +109,55 @@ test.describe('printing', () => {
     }
   });
 
+  test('makes a sheet any size: by a corner of the frame, or in mm', async ({ page }) => {
+    test.setTimeout(180_000);
+    await openPrint(page);
+    await page.locator('input[name="print-scale"][value="25000"]').check({ force: true });
+    await page.locator('input[name="print-orientation"][value="portrait"]').check({ force: true });
+    const width = page.locator('input[name="print-width"]');
+    const height = page.locator('input[name="print-height"]');
+    const label = page.locator('.print-frame-label');
+    await expect(width).toHaveValue('190');
+    await expect(height).toHaveValue('263');
+
+    // A corner dragged out: the sheet grows about its middle, and is no longer A4.
+    const handle = (await page.locator('.print-frame-handle-se').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2 + 20, { steps: 6 });
+    await page.mouse.up();
+    await expect(width).not.toHaveValue('190');
+    expect(Number(await width.inputValue())).toBeGreaterThan(190);
+    await expect(label).toContainText(`${await width.inputValue()} × ${await height.inputValue()} mm`);
+    await expect(page.locator('input[name="print-orientation"]:checked')).toHaveCount(0);
+
+    // Typed, and held to what a sheet can be: the footer needs 130 mm, a metre is the most.
+    await width.fill('20');
+    await width.press('Enter');
+    await expect(width).toHaveValue('130');
+    await width.fill('400');
+    await width.press('Enter');
+    await height.fill('300');
+    await height.press('Enter');
+    await expect(label).toContainText('400 × 300 mm');
+    // The page is the map with its 10 mm margins and 14 mm footer.
+    await expect(page.locator('.print-paper')).toContainText('420 × 334 mm');
+
+    const action = page.locator('.print-action');
+    await action.click();
+    await expect(action).toHaveText('Save PDF', { timeout: 150_000 });
+    const download = page.waitForEvent('download');
+    await action.click();
+    const text = (await readFile((await (await download).path())!)).toString('latin1');
+    // 420 × 334 mm in points.
+    expect(text).toContain('/MediaBox [0 0 1190.55 946.77]');
+
+    // And A4 is one tap away again.
+    await page.locator('input[name="print-orientation"][value="portrait"]').check({ force: true });
+    await expect(width).toHaveValue('190');
+    await expect(label).toContainText('A4');
+  });
+
   test('makes an A4 PDF of what is in the frame', async ({ page }) => {
     test.setTimeout(180_000);
     await openPrint(page);

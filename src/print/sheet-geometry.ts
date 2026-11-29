@@ -1,15 +1,24 @@
-// The arithmetic of a printed A4 sheet: where the map sits on the paper, how much ground it
+// The arithmetic of a printed sheet: where the map sits on the paper, how much ground it
 // covers at a given scale, and the zoom that draws that ground at that scale. Pure, so it
 // can be tested to the millimetre — a printed map whose scale is quietly wrong is worse
 // than no printed map, because someone measures a distance off it with a ruler.
+//
+// A sheet is any size: the map is whatever size the frame was dragged to, and the page is
+// that map with its margins and footer round it. A4 portrait and landscape are presets.
 
-export type PrintScale = 25_000 | 50_000;
+export type PrintScale = 10_000 | 25_000 | 50_000 | 100_000;
 export type Orientation = 'portrait' | 'landscape';
 
-export const PRINT_SCALES: readonly PrintScale[] = [25_000, 50_000];
+export const PRINT_SCALES: readonly PrintScale[] = [10_000, 25_000, 50_000, 100_000];
 
 /** ISO 216 A4, in mm. */
 const A4 = { short: 210, long: 297 } as const;
+
+/** The map on a sheet, in mm of paper. */
+export interface MapSizeMm {
+  w: number;
+  h: number;
+}
 
 /**
  * Space left blank round the edge, in mm. Most printers cannot print the outer ~4–6 mm,
@@ -36,6 +45,10 @@ export const CSS_PX_PER_MM = 96 / 25.4;
  * 1:25 000 sheet in Scotland renders at z12.7 and 1:50 000 at z11.7 — below most of
  * that. Rendering a larger map at a higher zoom keeps the ground the same and brings the
  * detail in, at the cost of smaller type. 0 would print the screen's symbol sizes.
+ *
+ * With it, in Scotland, 1:10 000 prints at z14.0, with everything, and 1:100 000 at
+ * z10.7: relief, summits, roads and the national and regional routes, but none of the path
+ * network, which starts at z12. Boosting that far would print type too small to read.
  */
 export const DETAIL_BOOST = 0.5;
 
@@ -43,12 +56,67 @@ export const DETAIL_BOOST = 0.5;
 export const MAP_CSS_PX_PER_MM = CSS_PX_PER_MM * 2 ** DETAIL_BOOST;
 
 /**
- * Raster resolution of the printed page: 10 px per mm, 254 dpi. Sharp on a home printer,
- * and the map canvas (at most 2770 × 2630 px) stays inside MapLibre's default
- * `maxCanvasSize` of 4096 and the GL limits of any phone this app supports, without which
- * MapLibre quietly lowers the pixel ratio (Map._getClampedPixelRatio, map.ts at 6.20.0).
+ * Raster resolution of the printed page at its best: 10 px per mm, 254 dpi. Sharp on a
+ * home printer. Every sheet up to about A3 prints at it; larger ones at less (pagePxPerMm).
  */
 export const PAGE_PX_PER_MM = 10;
+
+/**
+ * The most pixels one canvas may hold: iOS Safari refuses a canvas over 16.7 million
+ * (4096²), and the page is one canvas. An A4 page at 254 dpi is 6.2 million.
+ */
+const MAX_PAGE_PIXELS = 16_000_000;
+
+/**
+ * The longest side the map's own canvas may have: MapLibre's default `maxCanvasSize`, past
+ * which it quietly lowers the pixel ratio (Map._getClampedPixelRatio, map.ts at 6.20.0) and
+ * within the GL limits of any phone this app supports.
+ */
+const MAX_MAP_CANVAS_PX = 4096;
+
+/**
+ * The page's resolution, px per mm: {@link PAGE_PX_PER_MM}, or less for a sheet too big to
+ * hold at it. Only the sharpness changes — the scale is set by the map's size in mm, which
+ * stays exact. A 1 m map prints at about 100 dpi, as a poster is printed.
+ */
+export function pagePxPerMm(layout: SheetLayout): number {
+  return Math.min(
+    PAGE_PX_PER_MM,
+    Math.sqrt(MAX_PAGE_PIXELS / (layout.page.w * layout.page.h)),
+    MAX_MAP_CANVAS_PX / Math.max(layout.map.w, layout.map.h),
+  );
+}
+
+/**
+ * The smallest map a sheet can have, in mm. The footer under it — scale, scale bar, north,
+ * magnetic north and the attribution ODbL requires — needs 130 mm across.
+ */
+export const MIN_MAP_MM: MapSizeMm = { w: 130, h: 80 };
+
+/** The largest, either way: a metre of map, a big poster, at about 100 dpi. */
+export const MAX_MAP_MM = 1000;
+
+/** The map area of an A4 sheet, the two presets. */
+export function a4Map(orientation: Orientation): MapSizeMm {
+  const page = orientation === 'portrait' ? { w: A4.short, h: A4.long } : { w: A4.long, h: A4.short };
+  return { w: page.w - 2 * MARGIN_MM, h: page.h - 2 * MARGIN_MM - FOOTER_MM };
+}
+
+/** A size held to what a sheet can be, in whole mm. */
+export function clampMapSize({ w, h }: MapSizeMm): MapSizeMm {
+  const clamp = (value: number, min: number): number =>
+    Math.round(Math.min(MAX_MAP_MM, Math.max(min, Number.isFinite(value) ? value : min)));
+  return { w: clamp(w, MIN_MAP_MM.w), h: clamp(h, MIN_MAP_MM.h) };
+}
+
+/** Which A4 preset a size is, if it is one. */
+export function a4Orientation(size: MapSizeMm): Orientation | null {
+  for (const orientation of ['portrait', 'landscape'] as const) {
+    const preset = a4Map(orientation);
+    if (preset.w === size.w && preset.h === size.h) return orientation;
+  }
+  return null;
+}
 
 /** WGS84 semi-major axis and first eccentricity squared — the ellipsoid the data is on. */
 const WGS84_A = 6_378_137;
@@ -71,15 +139,10 @@ export interface SheetLayout {
   footer: RectMm;
 }
 
-export function sheetLayout(orientation: Orientation): SheetLayout {
-  const page =
-    orientation === 'portrait' ? { w: A4.short, h: A4.long } : { w: A4.long, h: A4.short };
-  const map = {
-    x: MARGIN_MM,
-    y: MARGIN_MM,
-    w: page.w - 2 * MARGIN_MM,
-    h: page.h - 2 * MARGIN_MM - FOOTER_MM,
-  };
+/** The page round a map of `size`: the map inside the margins, the footer under it. */
+export function sheetLayout(size: MapSizeMm): SheetLayout {
+  const map = { x: MARGIN_MM, y: MARGIN_MM, w: size.w, h: size.h };
+  const page = { w: size.w + 2 * MARGIN_MM, h: size.h + 2 * MARGIN_MM + FOOTER_MM };
   return {
     page,
     map,
@@ -138,7 +201,8 @@ export function metresPerCssPx(zoom: number, lat: number): number {
  *
  * Exact east–west through the centre. Web Mercator's scale grows with latitude, so it is
  * off by tan φ·Δφ toward the top and bottom edges: 0.08% at the edge of a 1:25 000
- * portrait sheet in Scotland (1:50 000: 0.16%) — a fraction of a mm on the paper.
+ * portrait sheet in Scotland (1:50 000: 0.16%, 1:100 000: 0.32%) — a fraction of a mm on
+ * the paper.
  */
 export function zoomForScale(scale: PrintScale, lat: number): number {
   const metresPerPxWanted = scale / (MAP_CSS_PX_PER_MM * 1000);

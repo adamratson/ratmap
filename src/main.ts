@@ -226,6 +226,9 @@ const views = new SheetViews({
     if (view !== 'compass') compassView.close();
     if (view === 'print') printer?.show();
     else printer?.hide();
+    // The detail notice says what Print's own note does, and sat on the frame's bottom
+    // corners on a phone, where they are dragged from.
+    document.querySelector('#app')?.classList.toggle('printing', view === 'print');
     // Maps borrows the main search box for regions (see openRegionsView); any other view
     // gives it back.
     if (view !== 'regions') searchBox.takeBack();

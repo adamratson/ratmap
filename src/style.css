@@ -1648,6 +1648,29 @@ textarea {
   border-color: var(--ctrl-border);
 }
 
+/* The print sheet's size in mm (src/print/print-view.ts). */
+.print-size {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.print-size input {
+  width: 4.25rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* --- Point marker (src/map/point-marker.ts) -------------------------------------------
    The coordinates sheet's point. Takes no taps, so the map under it still does. */
 .point-marker {
@@ -2675,6 +2698,38 @@ textarea {
   display: none;
 }
 
+/* Print's own note says what the detail notice would, and the notice sat on the frame's
+   bottom corners on a phone. */
+.printing #detail-notice {
+  display: none;
+}
+
+/* A corner to drag the frame by: a finger-sized target round a small square on the corner.
+   The frame itself takes no touches, so the map under it still pans. */
+.print-frame-handle {
+  position: absolute;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -1.375rem;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.print-frame-handle::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 0.4rem);
+  border: 2px solid var(--accent-text);
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 1px 2px var(--shadow-strong);
+}
+
+.print-frame-handle-nw { top: 0; left: 0; cursor: nwse-resize; }
+.print-frame-handle-ne { top: 0; right: 0; cursor: nesw-resize; }
+.print-frame-handle-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.print-frame-handle-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+
 .print-frame-label {
   position: absolute;
   top: 0;
@@ -2686,7 +2741,7 @@ textarea {
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
+  /* Not upper-cased: "265 × 227 MM" would be megametres. */
   white-space: nowrap;
 }
 

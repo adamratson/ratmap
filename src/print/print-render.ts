@@ -13,23 +13,23 @@ import { gridConvergence, gridFor, gridLabel, gridLines, type Grid, type LngLat 
 import { jpegPdf } from './pdf';
 import {
   MAP_CSS_PX_PER_MM,
-  PAGE_PX_PER_MM,
   formatDistance,
   formatScale,
   mapCssPx,
   mapMmFromCssPx,
+  pagePxPerMm,
   scaleBar,
   sheetLayout,
   zoomForScale,
-  type Orientation,
+  type MapSizeMm,
   type PrintScale,
   type RectMm,
   type SheetLayout,
 } from './sheet-geometry';
 
-// Draws an A4 sheet: a second, hidden MapLibre map sized to the paper and set to the
-// zoom that gives the chosen scale, then the page around it — scale bar, north, the
-// attribution ODbL requires — then a PDF of the lot.
+// Draws a sheet: a second, hidden MapLibre map sized to the paper and set to the zoom that
+// gives the chosen scale, then the page around it — scale bar, north, the attribution ODbL
+// requires — then a PDF of the lot, its page the sheet's own size.
 //
 // A second map rather than the one on screen: the on-screen map is the size of the phone,
 // in whatever theme the phone is in, with the sheet over half of it. Resizing it to paper
@@ -39,7 +39,8 @@ export interface PrintSheet {
   /** Centre of the sheet, [lng, lat]. */
   centre: [number, number];
   scale: PrintScale;
-  orientation: Orientation;
+  /** The map on the paper, in mm: A4's or whatever the frame was dragged to. */
+  size: MapSizeMm;
 }
 
 export interface PrintSources {
@@ -60,16 +61,25 @@ export interface PrintedSheet {
   complete: boolean;
 }
 
-/** How long to wait for every tile before printing what has arrived. */
+/**
+ * How long to wait for every tile of an A4 sheet before printing what has arrived. A bigger
+ * sheet has more tiles to read, and gets longer: in proportion to its area, up to 4x.
+ */
 const LOAD_DEADLINE_MS = 45_000;
+const A4_MAP_AREA_MM2 = 190 * 263;
+
+function loadDeadline(size: MapSizeMm): number {
+  return LOAD_DEADLINE_MS * Math.min(4, Math.max(1, (size.w * size.h) / A4_MAP_AREA_MM2));
+}
 
 const INK = '#14171a';
 const MUTED = '#4a4f55';
 const PAPER = '#ffffff';
 
 export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Promise<PrintedSheet> {
-  const layout = sheetLayout(sheet.orientation);
+  const layout = sheetLayout(sheet.size);
   const css = mapCssPx(layout);
+  const pxPerMm = pagePxPerMm(layout);
 
   const container = document.createElement('div');
   container.className = 'print-render';
@@ -94,7 +104,7 @@ export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Pro
       // Read back below and printed in the footer: the credit for exactly the sources on
       // this sheet, which is what ODbL asks for.
       attributionControl: { compact: false },
-      pixelRatio: PAGE_PX_PER_MM / MAP_CSS_PX_PER_MM,
+      pixelRatio: pxPerMm / MAP_CSS_PX_PER_MM,
       // Labels appear at once rather than fading in over a frame that might be the one
       // printed.
       fadeDuration: 0,
@@ -120,7 +130,7 @@ export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Pro
     // The Layers switches: a sheet prints what the person chose to see.
     applyAllStoredVisibility(map);
 
-    const complete = await settled(map, LOAD_DEADLINE_MS);
+    const complete = await settled(map, loadDeadline(sheet.size));
     const attribution =
       container.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent?.trim() ?? '';
     // Projected through the print map itself while it still exists, so the grid lands on
@@ -130,15 +140,15 @@ export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Pro
     await document.fonts.load(`600 40px "Barlow Semi Condensed"`).catch(() => []);
     await document.fonts.load(`400 24px "Barlow"`).catch(() => []);
 
-    const page = composePage(map.getCanvas(), layout, css, sheet, attribution, grid);
+    const page = composePage(map.getCanvas(), layout, pxPerMm, css, sheet, attribution, grid);
     const jpeg = await canvasJpeg(page);
     page.width = page.height = 0; // Release the page's memory now, not at the next GC.
 
     const name = sheetFilename(sheet);
     const pdf = jpegPdf({
       jpeg,
-      widthPx: Math.round(layout.page.w * PAGE_PX_PER_MM),
-      heightPx: Math.round(layout.page.h * PAGE_PX_PER_MM),
+      widthPx: Math.round(layout.page.w * pxPerMm),
+      heightPx: Math.round(layout.page.h * pxPerMm),
       pageWidthMm: layout.page.w,
       pageHeightMm: layout.page.h,
       title: `ratmap ${formatScale(sheet.scale)} ${formatCentre(sheet.centre)}`,
@@ -185,16 +195,17 @@ export function formatCentre([lng, lat]: [number, number]): string {
 function composePage(
   mapCanvas: HTMLCanvasElement,
   layout: SheetLayout,
+  pxPerMm: number,
   css: { w: number; h: number },
   sheet: PrintSheet,
   attribution: string,
   grid: GridOverlay,
 ): HTMLCanvasElement {
   const page = document.createElement('canvas');
-  page.width = Math.round(layout.page.w * PAGE_PX_PER_MM);
-  page.height = Math.round(layout.page.h * PAGE_PX_PER_MM);
+  page.width = Math.round(layout.page.w * pxPerMm);
+  page.height = Math.round(layout.page.h * pxPerMm);
   const ctx = page.getContext('2d')!;
-  const px = (mm: number): number => mm * PAGE_PX_PER_MM;
+  const px = (mm: number): number => mm * pxPerMm;
 
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, page.width, page.height);

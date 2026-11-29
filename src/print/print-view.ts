@@ -5,20 +5,31 @@ import type { RouteRegionOffer } from '../regions/coverage';
 import type { Region } from '../regions/manifest';
 import { renderSheet, type PrintSheet } from './print-render';
 import {
+  MAX_MAP_MM,
+  MIN_MAP_MM,
   PRINT_SCALES,
+  a4Map,
+  a4Orientation,
+  clampMapSize,
   formatScale,
   groundSize,
   metresPerCssPx,
+  pagePxPerMm,
   sheetLayout,
+  type MapSizeMm,
   type Orientation,
   type PrintScale,
 } from './sheet-geometry';
 
-// The Print view, and the frame it draws over the map: the A4 sheet's true footprint at
-// the chosen scale, so what is inside the frame is what is on the paper. The map moves
-// under it; the frame stays put in the middle of whatever the sheet leaves visible — and
-// when the sheet moves, the map moves with the frame, so the frame never slides onto
-// different ground.
+// The Print view, and the frame it draws over the map: the sheet's true footprint at the
+// chosen scale, so what is inside the frame is what is on the paper. The map moves under
+// it; the frame stays put in the middle of whatever the sheet leaves visible — and when the
+// sheet moves, the map moves with the frame, so the frame never slides onto different
+// ground.
+//
+// The frame is any size: dragged by a corner, or typed in mm, with A4 portrait and
+// landscape one tap away. It grows and shrinks about its centre, so the ground in the
+// middle stays the sheet's middle, and the page is cut to fit it.
 
 export interface PrintDeps {
   map: MLMap;
@@ -35,7 +46,8 @@ export interface PrintDeps {
 
 interface PrintOptions {
   scale: PrintScale;
-  orientation: Orientation;
+  /** The map on the paper, in mm. */
+  size: MapSizeMm;
 }
 
 const STORAGE_KEY = 'ratmap.print';
@@ -75,6 +87,8 @@ export class PrintController {
   private move = 0;
   /** The zoom a fit is heading for, until it gets there. */
   private fitZoom: number | undefined = undefined;
+  /** The pointer dragging a corner of the frame, while one is. */
+  private resizing: number | null = null;
 
   constructor(deps: PrintDeps) {
     this.deps = deps;
@@ -85,6 +99,17 @@ export class PrintController {
     this.label = document.createElement('span');
     this.label.className = 'print-frame-label';
     this.frame.append(this.label);
+    // A corner to drag at each corner: what the frame grows and shrinks by. The frame itself
+    // takes no touches, so the map under it still pans.
+    for (const corner of ['nw', 'ne', 'se', 'sw'] as const) {
+      const handle = document.createElement('div');
+      handle.className = `print-frame-handle print-frame-handle-${corner}`;
+      handle.addEventListener('pointerdown', (event) => this.startResize(event, handle));
+      handle.addEventListener('pointermove', this.resize);
+      handle.addEventListener('pointerup', this.endResize);
+      handle.addEventListener('pointercancel', this.endResize);
+      this.frame.append(handle);
+    }
     deps.map.getContainer().append(this.frame);
   }
 
@@ -114,6 +139,7 @@ export class PrintController {
     this.recentring = false;
     this.fitZoom = undefined;
     this.move++;
+    this.resizing = null;
     this.body = null;
     this.state = { kind: 'idle' };
   }
@@ -144,11 +170,13 @@ export class PrintController {
 
   render(body: HTMLElement): void {
     this.body = body;
-    const { scale, orientation } = this.options;
+    const { scale, size } = this.options;
+    const preset = a4Orientation(size);
     body.innerHTML = `
       <h2>Print</h2>
       <p class="sheet-note">
-        An A4 sheet of the map inside the frame. Move the map to choose the area.
+        The map inside the frame. Move the map to choose the area, and drag a corner of the
+        frame to make the sheet any size.
       </p>
       <div class="settings-row settings-row-static">
         <span class="settings-row-text">
@@ -166,20 +194,32 @@ export class PrintController {
       </div>
       <div class="settings-row settings-row-static">
         <span class="settings-row-text">
-          <span class="settings-row-label" id="print-paper-label">Paper</span>
+          <span class="settings-row-label" id="print-paper-label">A4</span>
         </span>
         <div class="segmented" role="radiogroup" aria-labelledby="print-paper-label">
           ${(['portrait', 'landscape'] as const)
             .map(
               (value) => `
             <label>
-              <input type="radio" name="print-orientation" value="${value}" ${value === orientation ? 'checked' : ''} />
+              <input type="radio" name="print-orientation" value="${value}" ${value === preset ? 'checked' : ''} />
               <span>${value === 'portrait' ? 'Portrait' : 'Landscape'}</span>
             </label>`,
             )
             .join('')}
         </div>
       </div>
+      <div class="settings-row settings-row-static">
+        <span class="settings-row-text">
+          <span class="settings-row-label" id="print-size-label">Map size</span>
+        </span>
+        <div class="print-size" role="group" aria-labelledby="print-size-label">
+          <input type="number" name="print-width" inputmode="numeric" min="${MIN_MAP_MM.w}" max="${MAX_MAP_MM}" step="1" value="${size.w}" aria-label="Map width, mm" />
+          <span aria-hidden="true">×</span>
+          <input type="number" name="print-height" inputmode="numeric" min="${MIN_MAP_MM.h}" max="${MAX_MAP_MM}" step="1" value="${size.h}" aria-label="Map height, mm" />
+          <span>mm</span>
+        </div>
+      </div>
+      <p class="sheet-note print-paper"></p>
       <p class="print-coverage" hidden></p>
       <div class="sheet-actions">
         <button type="button" class="print-action"></button>
@@ -196,13 +236,24 @@ export class PrintController {
     }
     for (const radio of body.querySelectorAll<HTMLInputElement>('input[name="print-orientation"]')) {
       radio.addEventListener('change', () => {
-        if (radio.checked) this.setOptions({ orientation: radio.value as Orientation });
+        if (radio.checked) this.setOptions({ size: a4Map(radio.value as Orientation) });
+      });
+    }
+    // On change, not on every keystroke: typing "250" passes through "2" and "25", and a
+    // frame that leapt to the smallest sheet and back with each digit would be no use.
+    for (const name of ['print-width', 'print-height'] as const) {
+      const input = body.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+      input.addEventListener('change', () => {
+        const value = Number(input.value);
+        const size = name === 'print-width' ? { ...this.options.size, w: value } : { ...this.options.size, h: value };
+        this.setOptions({ size: clampMapSize(size) });
       });
     }
     body.querySelector('.print-action')!.addEventListener('click', () => void this.act());
 
     this.renderAction();
     this.renderCoverage();
+    this.renderSize();
   }
 
   /** The sheet the frame shows now. */
@@ -218,6 +269,87 @@ export class PrintController {
     this.reset();
     this.fit();
     this.place();
+    this.renderSize();
+  }
+
+  /** The size boxes, the A4 choice and the paper the sheet needs, for the size it is now. */
+  private renderSize(): void {
+    const body = this.body;
+    if (!body) return;
+    const { size } = this.options;
+    const preset = a4Orientation(size);
+    for (const radio of body.querySelectorAll<HTMLInputElement>('input[name="print-orientation"]')) {
+      radio.checked = radio.value === preset;
+    }
+    const width = body.querySelector<HTMLInputElement>('input[name="print-width"]');
+    const height = body.querySelector<HTMLInputElement>('input[name="print-height"]');
+    if (width) width.value = String(size.w);
+    if (height) height.value = String(size.h);
+    const note = body.querySelector<HTMLParagraphElement>('.print-paper');
+    if (!note) return;
+    // What to print it on: the page is the map with its margins and footer, and a sheet
+    // too big for one canvas prints at less than full resolution.
+    const layout = sheetLayout(size);
+    const dpi = Math.round(pagePxPerMm(layout) * 25.4);
+    note.textContent = preset
+      ? `On A4 paper, at ${dpi} dpi.`
+      : `On paper ${Math.round(layout.page.w)} × ${Math.round(layout.page.h)} mm, at ${dpi} dpi.`;
+  }
+
+  // --- Dragging a corner ----------------------------------------------------------------
+
+  private startResize(event: PointerEvent, handle: HTMLElement): void {
+    if (this.resizing !== null || this.state.kind === 'making') return;
+    event.preventDefault();
+    event.stopPropagation();
+    handle.setPointerCapture(event.pointerId);
+    this.resizing = event.pointerId;
+  }
+
+  /**
+   * The corner follows the pointer, and the opposite one mirrors it: the frame grows and
+   * shrinks about its centre, which stays on the ground it was on.
+   */
+  private readonly resize = (event: PointerEvent): void => {
+    if (event.pointerId !== this.resizing || !this.anchor) return;
+    const { map } = this.deps;
+    const origin = map.getContainer().getBoundingClientRect();
+    const centre = map.project(this.anchor);
+    const sx = event.clientX - origin.left - centre.x;
+    const sy = event.clientY - origin.top - centre.y;
+    // Into the frame's own axes: on a rotated map it is turned to keep north up.
+    const turn = (map.getBearing() * Math.PI) / 180;
+    const dx = sx * Math.cos(turn) - sy * Math.sin(turn);
+    const dy = sx * Math.sin(turn) + sy * Math.cos(turn);
+    const mmPerPx = (metresPerCssPx(map.getZoom(), this.anchor.lat) / this.options.scale) * 1000;
+    const size = clampMapSize({ w: 2 * Math.abs(dx) * mmPerPx, h: 2 * Math.abs(dy) * mmPerPx });
+    if (size.w === this.options.size.w && size.h === this.options.size.h) return;
+    this.options = { ...this.options, size };
+    this.reset();
+    this.place();
+    this.renderSize();
+  };
+
+  private readonly endResize = (event: PointerEvent): void => {
+    if (event.pointerId !== this.resizing) return;
+    this.resizing = null;
+    writeStored(this.options);
+    this.renderCoverage();
+    // Grown past the map's edge: bring the whole sheet, and its corners, back into view.
+    if (this.overflows()) this.fit();
+  };
+
+  /** Whether any of the frame is outside the part of the map the sheet leaves visible. */
+  private overflows(): boolean {
+    const area = this.deps.visibleArea();
+    const box = this.frame.getBoundingClientRect();
+    const origin = this.deps.map.getContainer().getBoundingClientRect();
+    return (
+      box.left - origin.left < area.left ||
+      box.top - origin.top < area.top ||
+      box.right - origin.left > area.right ||
+      box.bottom - origin.top > area.bottom
+    );
   }
 
   private async act(): Promise<void> {
@@ -225,7 +357,7 @@ export class PrintController {
     if (this.state.kind === 'ready') {
       // Straight from the tap, so the share sheet still has the tap's permission to open.
       const { file } = this.state;
-      const outcome = await shareOrDownload(file, 'ratmap A4 map');
+      const outcome = await shareOrDownload(file, 'ratmap map');
       if (outcome === 'downloaded') this.deps.onStatus(`Saved ${file.name}`, 'ok');
       return;
     }
@@ -320,7 +452,7 @@ export class PrintController {
     }
     const { x, y } = map.project(this.anchor);
     const lat = this.anchor.lat;
-    const ground = groundSize(sheetLayout(this.options.orientation), this.options.scale);
+    const ground = groundSize(sheetLayout(this.options.size), this.options.scale);
     const metresPerPx = metresPerCssPx(map.getZoom(), lat);
     const w = ground.w / metresPerPx;
     const h = ground.h / metresPerPx;
@@ -332,7 +464,8 @@ export class PrintController {
       // The sheet is always printed north-up. On a rotated map, north-up is turned.
       transform: `rotate(${-map.getBearing()}deg)`,
     });
-    this.label.textContent = `A4 · ${formatScale(this.options.scale)}`;
+    const { size, scale } = this.options;
+    this.label.textContent = `${a4Orientation(size) ? 'A4' : `${size.w} × ${size.h} mm`} · ${formatScale(scale)}`;
   };
 
   /** Zoom so the whole sheet sits inside the visible map, around the frame's centre. */
@@ -341,7 +474,7 @@ export class PrintController {
     const area = this.deps.visibleArea();
     const { x, y } = this.areaCentre();
     const around = this.anchor ?? map.unproject([x, y]);
-    const ground = groundSize(sheetLayout(this.options.orientation), this.options.scale);
+    const ground = groundSize(sheetLayout(this.options.size), this.options.scale);
     const fitPx = Math.min(
       (area.right - area.left) / ground.w,
       (area.bottom - area.top) / ground.h,
@@ -417,12 +550,19 @@ function sharesFiles(): boolean {
 }
 
 function readStored(): PrintOptions {
-  const fallback: PrintOptions = { scale: 25_000, orientation: 'portrait' };
+  const fallback: PrintOptions = { scale: 25_000, size: a4Map('portrait') };
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<PrintOptions> | null;
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as
+      | (Partial<PrintOptions> & { orientation?: Orientation })
+      | null;
+    const size = stored?.size;
     return {
       scale: PRINT_SCALES.includes(stored?.scale as PrintScale) ? (stored!.scale as PrintScale) : fallback.scale,
-      orientation: stored?.orientation === 'landscape' ? 'landscape' : 'portrait',
+      // A size of its own, or — saved before sheets had one — A4 the way it was turned.
+      size:
+        typeof size?.w === 'number' && typeof size?.h === 'number'
+          ? clampMapSize(size)
+          : a4Map(stored?.orientation === 'landscape' ? 'landscape' : 'portrait'),
     };
   } catch {
     return fallback;

@@ -227,8 +227,8 @@ export const PATH_CASING_FROM = 14;
  *     path sits on the ground, and a graded path shows its grade through the dashes.
  *
  * Used for two different sources, which is why the layer and filter are parameters: the
- * region basemap's `roads` layer above z14, and our own low-zoom `paths` artifact below
- * it (see the `paths` branch in addRegionToMap). One set of paint expressions so the
+ * region basemap's `roads` layer from z15, and our own low-zoom `paths` artifact below
+ * it (see the `paths` branch in addKindLayers, and BASEMAP_PATHS_MIN_ZOOM for why z15). One set of paint expressions so the
  * handoff between them is invisible — both read `kind_detail` for the track/footpath
  * distinction, which is why build-paths.sh emits that Protomaps property name rather than
  * one of its own.
@@ -315,14 +315,27 @@ function addPathLayers(
 const NOT_WALKING_ROUTES = ['sidewalk', 'crossing', 'pedestrian'];
 
 /**
- * Zoom at which the region basemap starts carrying paths.
+ * Zoom at which the region basemap takes over drawing the paths from the low-zoom paths
+ * artifact.
  *
  * Not a preference — a property of the data. Protomaps tags paths `min_zoom: 14` and
  * thins them out below it: measured on `scotland-basemap.pmtiles` over Ben Nevis
  * (2026-09-08), the z14 tile holds 2 path features, the z13 tile holds 1, and the z12
- * tile holds none at all. Below this zoom the network has to come from somewhere else.
+ * tile holds none at all.
+ *
+ * And not z14, where most paths start: Protomaps holds every `access=private|no` way back
+ * to z15 (`Roads.java`, "Render access=no,private roads only at zoom 15", #491), and the
+ * paths artifact keeps them. With the handoff at z14 every private track and path drew at
+ * z12-13, vanished across z14 and came back at z15 — around Aydon in Northumberland,
+ * 22% of the length drawn at z13 had nothing under it at z14 (2026-11-29), farm tracks
+ * mostly, and a public bridleway tagged private to cars goes the same way. So the
+ * artifact's z13 tiles are overzoomed through z14.
+ *
+ * The cost: the artifact cannot tell a pavement from a footpath, so the sidewalks and
+ * crossings NOT_WALKING_ROUTES keeps off the basemap's layer still draw at z14 in towns,
+ * as they already did at z12-13.
  */
-const BASEMAP_PATHS_MIN_ZOOM = 14;
+const BASEMAP_PATHS_MIN_ZOOM = 15;
 
 /**
  * The zoom below which a region must not draw.
@@ -586,7 +599,7 @@ function addKindLayers(
       // Starts where the low-zoom paths artifact stops, so the two never draw the same
       // way twice — a duplicated translucent casing reads brighter, not invisible. Every
       // region in the catalogue carries that artifact. One downloaded before it existed
-      // goes without paths at z12-13 until updated: with the layers shared, there is no
+      // goes without paths at z12-14 until updated: with the layers shared, there is no
       // per-region "has paths" left to start this at z12 for.
       minzoom: BASEMAP_PATHS_MIN_ZOOM,
       before: beneathBasemapLabels(map),
@@ -660,10 +673,11 @@ function addKindLayers(
   } else if (kind === 'paths') {
     map.addSource(sourceId, { type: 'vector', url, attribution: OSM_ATTRIBUTION });
 
-    // The network below z14, where the basemap has none. Same paint as the basemap's
-    // own path layers, so crossing z14 changes which source is drawing and nothing
-    // else. `maxzoom` is exclusive in the style spec, so this stops exactly where the
-    // basemap layers start.
+    // The network below z15, where the basemap has none or (at z14) leaves out the
+    // private ways. The archive ends at z13, so MapLibre overzooms its z13 tiles through
+    // z14. Same paint as the basemap's own path layers, so crossing z15 changes which
+    // source is drawing and nothing else. `maxzoom` is exclusive in the style spec, so
+    // this stops exactly where the basemap layers start.
     addPathLayers(map, sourceId, {
       ink,
       sourceLayer: PATHS_SOURCE_LAYER,

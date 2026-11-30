@@ -11,8 +11,10 @@
 #
 # Deliberately only z12-13. The basemap carries the network from z14 up, with names,
 # bridges, tunnels and access tags this does not have; duplicating that would be an order
-# of magnitude more bytes to say the same thing. The app draws this below z14 and the
-# basemap at z14 and above, with identical paint on both sides of the handoff.
+# of magnitude more bytes to say the same thing. The app draws this below z15 (its z13
+# tiles overzoomed through z14) and the basemap from z15, with identical paint on both
+# sides of the handoff. z15 because the basemap holds `access=private|no` ways back to
+# z15 and this keeps them: see BASEMAP_PATHS_MIN_ZOOM in src/regions/region-layers.ts.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 require_cmd osmium
 require_cmd tippecanoe
@@ -155,7 +157,7 @@ tile_one_source() {
 # Reduce to the two properties the style actually reads, under **Protomaps' own names**.
 # `kind_detail` rather than something of our own so one set of paint expressions can drive
 # both this source and the basemap's `roads` layer (see addPathLayers in
-# src/regions/region-layers.ts) — the handoff at z14 has to be invisible, and the surest
+# src/regions/region-layers.ts) — the handoff at z15 has to be invisible, and the surest
 # way to make two layers look identical is to give them the same expressions.
 #
 # Every walkable way on the planet passes through here, ~85 M of them, which is why it is

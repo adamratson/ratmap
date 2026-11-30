@@ -743,7 +743,7 @@ change can draw geometry that is not in the tile.
 
 `infra/scripts/build-paths.sh` therefore builds `paths-global.pmtiles` — the walkable
 network (`highway=path|footway|bridleway|steps|track`) at **z12-13 only**, cut per region
-like everything else. The basemap keeps z14 and up, where it carries names, bridges and
+like everything else. The basemap keeps z14 and up (drawn from z15, see below), where it carries names, bridges and
 access tags this does not; duplicating that would be an order of magnitude more bytes to
 say the same thing. Measured on Scotland: 372,205 ways → 13 MB against a 646 MB basemap.
 
@@ -755,6 +755,20 @@ handoff when the region carries this artifact, rather than being raised afterwar
 `setLayerZoomRange` throws "Style is not done loading" if it lands mid-load, and this runs
 at startup and after every download, so the mutating version could abort a restore partway
 through — the same class of failure as the one above, found the same way.
+
+**The handoff is at z15, not z14** (2026-11-29). Reported around Aydon, Northumberland:
+paths drawn at z13 vanished on zooming in. Protomaps holds every `access=private|no` way
+back to z15 (`Roads.java`, "Render access=no,private roads only at zoom 15", #491), and
+this artifact keeps them, so with a z14 handoff each private track and path drew at
+z12-13, went blank across z14 and came back at z15. Decoding the z13 paths tiles against
+the z14 basemap tiles over ~4x4 km round Aydon, 22% of the length drawn at z13 had
+nothing under it at z14 — farm tracks mostly (OSM ways 331523943, 458165875, 181146023
+and others) — and a public bridleway tagged private to cars goes blank the same way. The
+artifact's z13 tiles are now overzoomed through z14 and the basemap takes over at z15,
+which fixes every region already downloaded without a rebuild. The cost is that this
+artifact cannot tell a pavement from a footpath, so the `footway=sidewalk|crossing` ways
+the basemap's layer filters out still draw at z14 in towns, as they already did at
+z12-13. Dropping them in `reduce-paths` would fix all three zooms at the next rebuild.
 
 **Not in scope, deliberately:** the grade does **not** feed routing cost. Doing that means
 matching grades onto graph edges rather than onto a finished route, and a router that

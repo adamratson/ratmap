@@ -79,7 +79,7 @@ const LAYER_ID_SUFFIXES: Record<LayerGroup, readonly string[]> = {
   // The global catalog's `hillshade` and every region's `…-terrain-hillshade`.
   hillshade: ['hillshade'],
   contours: ['-contours-lines-index', '-contours-lines', '-contours-labels'],
-  // Both flavours: the basemap artifact's own paths above z14 (`…-basemap-paths`) and the
+  // Both flavours: the basemap artifact's own paths from z15 (`…-basemap-paths`) and the
   // low-zoom paths artifact below it (`…-paths-paths`). Fords go with them: a ford is
   // part of the path, not of the field it crosses.
   paths: ['-paths-casing', '-paths', '-detail-fords'],

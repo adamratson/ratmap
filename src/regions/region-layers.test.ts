@@ -1027,22 +1027,24 @@ describe('the low-zoom path network', () => {
 
     const low = map.layers.find((l) => String(l.id) === `${sid('paths')}-paths`)!;
     const basemap = map.layers.find((l) => String(l.id) === `${sid('basemap')}-paths`)!;
-    // maxzoom is exclusive in the style spec, so these meet at 14 with neither a gap nor
+    // maxzoom is exclusive in the style spec, so these meet at 15 with neither a gap nor
     // an overlap — an overlap would double-draw the translucent casing and read brighter.
-    expect(low.maxzoom).toBe(14);
-    expect(basemap.minzoom).toBe(14);
+    // z15, not z14: the basemap holds private ways back to z15, so a z14 handoff made
+    // every private track vanish across z14 (Aydon, 2026-11-29).
+    expect(low.maxzoom).toBe(15);
+    expect(basemap.minzoom).toBe(15);
   });
 
-  it('starts the basemap paths at z14 even without the low-zoom artifact', async () => {
+  it('starts the basemap paths at z15 even without the low-zoom artifact', async () => {
     const map = fakeMap();
 
     await addRegionToMap(map as unknown as MLMap, registry, region, 'light');
 
     // The basemap's path layers are every region's, so there is no one region's "has the
     // low-zoom artifact" to start them earlier for. Every region in the catalogue has it;
-    // one downloaded before it existed goes without z12-13 paths until updated.
+    // one downloaded before it existed goes without z12-14 paths until updated.
     const basemap = map.layers.find((l) => String(l.id) === `${sid('basemap')}-paths`)!;
-    expect(basemap.minzoom).toBe(14);
+    expect(basemap.minzoom).toBe(15);
   });
 
   it('leaves a region too small for those zooms to its floor, not to a layer', async () => {

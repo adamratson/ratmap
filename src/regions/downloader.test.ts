@@ -361,6 +361,86 @@ describe('downloadArtifact', () => {
     );
   });
 
+  describe('byte-level progress', () => {
+    const artifact: RegionArtifact = {
+      kind: 'basemap',
+      filename: 'test-region-basemap.pmtiles',
+      path: 'regions/test-region/test-region-basemap.pmtiles',
+      bytes: CHUNK_BYTES,
+    };
+    const quarter = CHUNK_BYTES / 4;
+
+    beforeEach(() => {
+      opfsMocks.appendToPartial.mockResolvedValue(undefined);
+    });
+
+    it('reports bytes as they stream in, not only when a chunk completes', async () => {
+      // Whole-chunk reporting moved progress in 4 MiB steps with nothing between them —
+      // gaps of up to 5.7 s at 3 MB/s, measured 2026-11-30, with the ETA frozen meanwhile.
+      vi.stubGlobal('fetch', vi.fn(async () => tricklingResponse(4, quarter, 0)));
+
+      const reports: Array<[number, string]> = [];
+      await downloadArtifact(artifact, new AbortController().signal, (bytes, source) =>
+        reports.push([bytes, source]),
+      );
+
+      expect(reports[0]).toEqual([0, 'stored']);
+      const transfers = reports.filter(([, source]) => source === 'transfer').map(([b]) => b);
+      expect(transfers).toEqual(expect.arrayContaining([quarter, 2 * quarter, 3 * quarter]));
+      expect(transfers.at(-1)).toBe(CHUNK_BYTES);
+    });
+
+    it('takes back the bytes of an attempt that failed', async () => {
+      // Half a chunk arrives, then the connection drops. The retry fetches the range from
+      // the start, so progress must not keep counting the half that was thrown away —
+      // that would finish the bar early and the download late.
+      let call = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          call += 1;
+          if (call > 1) return tricklingResponse(4, quarter, 0);
+          let sent = 0;
+          return {
+            status: 206,
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  sent += 1;
+                  if (sent > 2) throw new TypeError('network connection was lost');
+                  return { done: false, value: new Uint8Array(quarter) };
+                },
+              }),
+            },
+          } as unknown as Response;
+        }),
+      );
+
+      const transfers: number[] = [];
+      await downloadArtifact(artifact, new AbortController().signal, (bytes, source) => {
+        if (source === 'transfer') transfers.push(bytes);
+      });
+
+      const dropped = transfers.indexOf(2 * quarter) + 1;
+      expect(transfers[dropped]).toBe(0);
+      expect(transfers.at(-1)).toBe(CHUNK_BYTES);
+    });
+
+    it('marks bytes already on disk as stored, so they are not read as speed', async () => {
+      opfsMocks.partialSize.mockResolvedValue(quarter);
+      vi.stubGlobal('fetch', vi.fn(async () => tricklingResponse(3, quarter, 0)));
+
+      const reports: Array<[number, string]> = [];
+      await downloadArtifact(artifact, new AbortController().signal, (bytes, source) =>
+        reports.push([bytes, source]),
+      );
+
+      expect(reports[0]).toEqual([quarter, 'stored']);
+      expect(reports.slice(1).every(([, source]) => source === 'transfer')).toBe(true);
+      expect(reports.at(-1)).toEqual([CHUNK_BYTES, 'transfer']);
+    });
+  });
+
   describe('resuming against a republished artifact', () => {
     const artifact: RegionArtifact = {
       kind: 'basemap',

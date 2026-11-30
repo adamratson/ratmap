@@ -61,35 +61,58 @@ describe('RateEstimator', () => {
     expect(estimator.bytesPerSecond!).toBeLessThan(fast / 2);
   });
 
-  it('ignores the instant jump when resuming a part-downloaded region', () => {
+  it('measures bursty arrivals at their true average rate', () => {
+    // The real shape of a download over HTTP/2, measured 2026-11-30: 4 MiB chunks share
+    // one connection, so they land in clusters — long silences, then several close
+    // together. Averaging each report's own rate read 0.13 s between two chunks as
+    // 32 MB/s and quoted 7–11 MB/s for a download really running at 3.1. Here: a 4 s
+    // silence, then 3 chunks 0.13 s apart, with the UI's 1 s heartbeat in between.
     const estimator = new RateEstimator();
-    // Resume reports the bytes already in OPFS immediately — 30 MB in no time at all.
-    estimator.update(0, 0);
-    estimator.update(30 * MB, 1);
+    let total = 0;
+    let at = 0;
+    estimator.update(total, at);
+    for (let cycle = 0; cycle < 6; cycle += 1) {
+      for (let beat = 0; beat < 4; beat += 1) {
+        at += 1000;
+        estimator.update(total, at);
+      }
+      for (let landing = 0; landing < 3; landing += 1) {
+        at += 130;
+        total += 4 * MB;
+        estimator.update(total, at);
+      }
+    }
 
-    // Then real transfer at 2 MB/s.
-    let total = 30 * MB;
-    let at = 1;
-    for (let i = 0; i < 8; i += 1) {
-      total += 2 * MB;
-      at += 1000;
+    // 12 MB per 4.39 s cycle.
+    const truth = (12 * MB) / 4.39;
+    expect(estimator.bytesPerSecond!).toBeGreaterThan(truth * 0.5);
+    expect(estimator.bytesPerSecond!).toBeLessThan(truth * 1.5);
+  });
+
+  it('keeps the bytes of reports that arrive close together', () => {
+    // Bytes are now reported per block off the network, many times a second. The old
+    // estimator dropped any report under 0.1 s after the last — along with its bytes.
+    const estimator = new RateEstimator();
+    let total = 0;
+    estimator.update(0, 0);
+    for (let at = 50; at <= 10_000; at += 50) {
+      total += 0.1 * MB; // 2 MB/s
       estimator.update(total, at);
     }
 
-    // Without discarding that jump the rate would be wildly inflated and the ETA absurdly
-    // short; it must reflect the 2 MB/s actually being achieved.
     expect(estimator.bytesPerSecond).toBeCloseTo(2 * MB, -5);
   });
 
-  it('ignores an artifact skipped because it was already in OPFS', () => {
+  it('lets a stall pull the rate down rather than freezing it', () => {
     const estimator = new RateEstimator();
-    steady(estimator, 6, 2 * MB, 1); // 2 MB/s
-    const before = estimator.bytesPerSecond!;
+    const received = steady(estimator, 8, 4 * MB, 1);
+    const before = estimator.secondsRemaining(received, 200 * MB)!;
 
-    // A completed artifact is reported in one go, with no time elapsed.
-    estimator.update(12 * MB + 40 * MB, 6000);
+    // Nothing arrives; only the heartbeat reports.
+    for (let i = 1; i <= 10; i += 1) estimator.update(received, 8000 + i * 1000);
 
-    expect(estimator.bytesPerSecond).toBeCloseTo(before, -5);
+    expect(estimator.bytesPerSecond!).toBeLessThan(MB);
+    expect(estimator.secondsRemaining(received, 200 * MB)!).toBeGreaterThan(before * 4);
   });
 
   it('has no answer once there is nothing left to transfer', () => {

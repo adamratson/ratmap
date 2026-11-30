@@ -103,12 +103,18 @@ export interface DownloadProgress {
 
 export type ProgressListener = (progress: DownloadProgress) => void;
 
-/** Weight given to the newest sample. Low enough to ride out a single slow chunk. */
-const RATE_SMOOTHING = 0.3;
-/** Rate samples required before quoting an ETA at all. */
+/**
+ * Shortest stretch of time measured as one rate sample. Reports closer together than this
+ * are accumulated into the current window, never discarded.
+ */
+const RATE_WINDOW_MS = 1_000;
+/**
+ * How quickly the estimate forgets: a sample's influence falls to 1/e after this long.
+ * Weighted by elapsed time, not by sample count, so irregular windows count fairly.
+ */
+const RATE_TIME_CONSTANT_MS = 5_000;
+/** Rate windows required before quoting an ETA at all. */
 const SETTLE_SAMPLES = 3;
-/** Progress emits closer together than this don't carry a usable rate. */
-const MIN_SAMPLE_SECONDS = 0.1;
 
 /**
  * Exponentially-weighted transfer rate, for the ETA.
@@ -118,39 +124,52 @@ const MIN_SAMPLE_SECONDS = 0.1;
  * 2026-09-04), so a lifetime average keeps quoting a speed the download stopped achieving
  * ten minutes ago, and an ETA that only ever drifts upward reads as broken.
  *
+ * Measures **bytes over time windows**, not a rate per report. It used to average each
+ * report's own instantaneous rate, and that is biased high whenever reports arrive
+ * unevenly — which, with 4 MiB chunks multiplexed over one HTTP/2 connection, they always
+ * did: two chunks landing 0.13 s apart counted as one 32 MB/s sample, weighted the same as
+ * the 4 s gap before them. Reports under 0.1 s apart were dropped *with their bytes*.
+ * Measured 2026-11-30 on a 141 MB region that really ran at 3.1 MB/s: it quoted
+ * 7–11 MB/s and a finish 20–25 s early. Here, bytes are only ever summed and divided by
+ * the time they took, so a burst and the wait before it average out to the true rate.
+ *
+ * Only *transferred* bytes go in. A resumed partial or an artifact already on disk is
+ * not throughput, and the caller keeps it out (see `downloadRegion`) rather than this
+ * guessing at which jumps were real.
+ *
  * Reports null rather than a guess until it has settled. An estimate that opens at "4
  * hours" and collapses to "30 seconds" once the window fills is worse than showing
  * nothing — it is the same crying-wolf failure C1 warns about for the detail notice, and
  * on a download people are deciding whether to sit and wait for, it matters more.
  */
 export class RateEstimator {
-  private lastAt: number | null = null;
-  private lastBytes = 0;
+  private windowAt: number | null = null;
+  private windowBytes = 0;
   private rate: number | null = null;
   private samples = 0;
 
-  /** @param bytes absolute bytes transferred so far — never an increment. */
+  /**
+   * @param bytes absolute bytes transferred so far — never an increment.
+   *
+   * Call it on a timer as well as on progress: a window with no bytes in it is a real
+   * sample of zero, which is how a stall shows up as a growing ETA instead of a frozen one.
+   */
   update(bytes: number, now: number): void {
-    if (this.lastAt === null) {
-      this.lastAt = now;
-      this.lastBytes = bytes;
+    if (this.windowAt === null) {
+      this.windowAt = now;
+      this.windowBytes = bytes;
       return;
     }
 
-    const seconds = (now - this.lastAt) / 1000;
-    const delta = bytes - this.lastBytes;
+    const elapsed = now - this.windowAt;
+    if (elapsed < RATE_WINDOW_MS) return;
 
-    // Advance the baseline even when the sample is unusable, so the *next* sample measures
-    // its own interval rather than including this one. That is what keeps an instant jump
-    // — resuming a part-downloaded region, or skipping an artifact already in OPFS — from
-    // being read as infinite throughput and poisoning the average.
-    this.lastAt = now;
-    this.lastBytes = bytes;
-    if (seconds < MIN_SAMPLE_SECONDS || delta <= 0) return;
-
-    const instant = delta / seconds;
-    this.rate = this.rate === null ? instant : RATE_SMOOTHING * instant + (1 - RATE_SMOOTHING) * this.rate;
+    const instant = Math.max(0, bytes - this.windowBytes) / (elapsed / 1000);
+    const weight = 1 - Math.exp(-elapsed / RATE_TIME_CONSTANT_MS);
+    this.rate = this.rate === null ? instant : weight * instant + (1 - weight) * this.rate;
     this.samples += 1;
+    this.windowAt = now;
+    this.windowBytes = bytes;
   }
 
   /** Null until settled, so callers can render "calculating" rather than a wild guess. */
@@ -226,8 +245,9 @@ function strongEtag(value: string | null | undefined): string | null {
 
 /**
  * @param onBytes called every time the connection proves it is still alive — on the
- *   response headers, and on each block of body bytes. Resets the caller's stall
- *   watchdog, which is what lets a slow transfer run as long as it needs to.
+ *   response headers, and on each block of body bytes — with how many body bytes of this
+ *   chunk have arrived so far. Resets the caller's stall watchdog, which is what lets a
+ *   slow transfer run as long as it needs to, and drives byte-level progress.
  */
 async function fetchChunk(
   url: string,
@@ -235,7 +255,7 @@ async function fetchChunk(
   start: number,
   end: number,
   signal: AbortSignal,
-  onBytes: () => void,
+  onBytes: (received: number) => void,
   identity?: ArtifactIdentity,
 ): Promise<ArrayBuffer> {
   const response = await fetch(url, {
@@ -244,7 +264,7 @@ async function fetchChunk(
   });
 
   // Headers are already proof the connection is alive, before a single body byte lands.
-  onBytes();
+  onBytes(0);
 
   // 206 is the expected success. A 200 means the server ignored the Range header and is
   // sending the whole file — writing that at a non-zero offset would corrupt the
@@ -281,7 +301,7 @@ async function fetchChunk(
     // No streaming body — a test double, or some exotic environment. Fall back to
     // buffering, accepting that the watchdog degrades to a whole-transfer deadline here.
     const buffered = await response.arrayBuffer();
-    onBytes();
+    onBytes(buffered.byteLength);
     return checkedChunk(buffered, expected, filename, start);
   }
 
@@ -300,7 +320,7 @@ async function fetchChunk(
     }
     chunk.set(value, received);
     received += value.byteLength;
-    onBytes();
+    onBytes(received);
   }
 
   return checkedChunk(chunk.buffer.slice(0, received), expected, filename, start);
@@ -340,6 +360,10 @@ function checkedChunk(
  * The timeout is a *derived* AbortController, not the caller's `signal` — the caller's
  * signal means "cancel", the timeout's means "try again", and collapsing them would turn
  * every retry into a permanent cancellation.
+ *
+ * @param onTransfer how many bytes of this chunk the current attempt holds, as they
+ *   arrive. Goes back to 0 when an attempt fails: a retry starts the range from scratch,
+ *   so the bytes the failed attempt received are no longer progress.
  */
 export async function fetchChunkWithRetry(
   url: string,
@@ -348,6 +372,7 @@ export async function fetchChunkWithRetry(
   end: number,
   signal: AbortSignal,
   identity?: ArtifactIdentity,
+  onTransfer?: (received: number) => void,
 ): Promise<ArrayBuffer> {
   for (let attempt = 1; ; attempt += 1) {
     if (signal.aborted) throw new DownloadCancelled();
@@ -369,10 +394,15 @@ export async function fetchChunkWithRetry(
       }, CHUNK_STALL_TIMEOUT_MS);
     };
     watchdog();
+    const alive = (received: number): void => {
+      watchdog();
+      onTransfer?.(received);
+    };
 
     try {
-      return await fetchChunk(url, filename, start, end, attemptController.signal, watchdog, identity);
+      return await fetchChunk(url, filename, start, end, attemptController.signal, alive, identity);
     } catch (err) {
+      onTransfer?.(0);
       if (signal.aborted) throw new DownloadCancelled();
       // Not a flaky connection: asking again gets the same new build.
       if (err instanceof ArtifactChanged) throw err;
@@ -389,19 +419,27 @@ export async function fetchChunkWithRetry(
 }
 
 /**
- * @param onProgress called with the *absolute* number of bytes confirmed downloaded for
- *   this artifact so far — never an increment. Resume makes increments easy to
- *   double-count.
+ * How a progress report came about. `stored` is bytes that were already on disk —
+ * a resumed `.part`, or a whole artifact a previous download finished — and so say
+ * nothing about how fast the connection is. `transfer` is bytes arriving now.
+ */
+export type ProgressSource = 'stored' | 'transfer';
+
+/**
+ * @param onProgress called with the *absolute* number of bytes received for this
+ *   artifact so far — never an increment. Resume makes increments easy to double-count.
  *
- *   Driven by network arrival, not by disk writes: see the comment at the call site below
- *   for why those two had to be split apart.
+ *   Driven by bytes arriving off the network, not by whole chunks and not by disk writes:
+ *   see the comment in `downloadArtifactOnce` for why. Called once per block of body
+ *   bytes, so far too often to render from directly — `downloadRegion` throttles it.
  *
- *   Can go back down: an artifact republished mid-download restarts from zero, once.
+ *   Can go back down: a chunk attempt that fails gives back what it had received, and an
+ *   artifact republished mid-download restarts from zero, once.
  */
 export async function downloadArtifact(
   artifact: RegionArtifact,
   signal: AbortSignal,
-  onProgress: (bytesReceived: number) => void,
+  onProgress: (bytesReceived: number, source: ProgressSource) => void,
 ): Promise<void> {
   try {
     await downloadArtifactOnce(artifact, signal, onProgress);
@@ -447,10 +485,10 @@ function forgetPartialEtag(filename: string): void {
 async function downloadArtifactOnce(
   artifact: RegionArtifact,
   signal: AbortSignal,
-  onProgress: (bytesReceived: number) => void,
+  onProgress: (bytesReceived: number, source: ProgressSource) => void,
 ): Promise<void> {
   if (await hasArtifact(artifact.filename)) {
-    onProgress(artifact.bytes);
+    onProgress(artifact.bytes, 'stored');
     return;
   }
 
@@ -470,10 +508,23 @@ async function downloadArtifactOnce(
   const identity: ArtifactIdentity = { etag: offset > 0 ? loadPartialEtag(artifact.filename) : null };
   let savedEtag = identity.etag;
 
-  // Bytes confirmed downloaded, independent of `offset` (bytes actually written). See the
-  // comment at the write site for why the two need to be tracked separately.
-  let received = offset;
-  onProgress(received);
+  // Progress is bytes off the network, independent of `offset` (bytes actually written):
+  // `landed` for whole chunks that have arrived, plus whatever each chunk still in flight
+  // has received so far.
+  //
+  // Counting partial chunks is the point. Reporting only whole 4 MiB chunks made progress
+  // move in steps with nothing between them, and over HTTP/2 every in-flight chunk shares
+  // one connection, so they advance together and land in clusters: measured 2026-11-30 at
+  // 3 MB/s, gaps of up to 5.7 s with the bar and ETA frozen. On a slow phone connection
+  // the first chunks of a window can take most of a minute to land.
+  let landed = offset;
+  const inProgress = new Map<number, number>();
+  const report = (): void => {
+    let total = landed;
+    for (const bytes of inProgress.values()) total += bytes;
+    onProgress(total, 'transfer');
+  };
+  onProgress(landed, 'stored');
 
   const url = artifactUrl(artifact);
 
@@ -513,7 +564,10 @@ async function downloadArtifactOnce(
     const end = Math.min(start + CHUNK_BYTES, artifact.bytes) - 1;
     inFlight.set(
       index,
-      fetchChunkWithRetry(url, artifact.filename, start, end, chunks.signal, identity),
+      fetchChunkWithRetry(url, artifact.filename, start, end, chunks.signal, identity, (bytes) => {
+        inProgress.set(index, bytes);
+        report();
+      }),
     );
   };
 
@@ -550,19 +604,21 @@ async function downloadArtifactOnce(
         inFlight.delete(doneIndex);
         ready.set(doneIndex, chunk);
 
-        // Report progress here, at network arrival, not at the write below. Chunks land in
+        // Progress counts arrival off the network, never the write below. Chunks land in
         // `ready` in whatever order the network delivers them, but C1 requires disk writes
         // to stay in strict offset order — so whenever a low-index chunk is the last of a
         // batch to resolve, every other chunk in that batch is already sitting in `ready`,
         // and the write loop below drains all of them in one uninterrupted burst once it
-        // finally can. On a fast worker-backed writer that burst is near-instant, so a
-        // progress bar driven by *write* completion visibly teleports by however much
-        // piled up — a whole FETCH_CONCURRENCY window (50.3 MB), routinely, since same-host
-        // parallel requests often complete in a tight cluster. Reporting at arrival instead
-        // surfaces each chunk's real completion time, which network jitter naturally
-        // staggers, without changing what gets written or when.
-        received += chunk.byteLength;
-        onProgress(received);
+        // finally can. A progress bar driven by *write* completion visibly teleports by
+        // however much piled up — a whole FETCH_CONCURRENCY window (50.3 MB), routinely.
+        //
+        // The bytes were already counted as they streamed in, so this moves them from
+        // in-flight to landed without changing the total.
+        //
+        // Taken here, before the writer can transfer the buffer and zero its byteLength.
+        landed += chunk.byteLength;
+        inProgress.delete(doneIndex);
+        report();
 
         fillWindow();
         continue;
@@ -572,7 +628,7 @@ async function downloadArtifactOnce(
       ready.delete(nextToWrite);
       // The writer reports the length: it may have transferred the buffer, which leaves
       // `chunk.byteLength` reading 0 here. Only `offset` (the write position) needs it —
-      // `received` was already taken above, before the transfer could zero it out.
+      // `landed` was already taken above, before the transfer could zero it out.
       //
       // The ETag is recorded before the first byte lands, so no `.part` exists that a
       // later session cannot check against the bucket.
@@ -645,29 +701,48 @@ export async function downloadRegion(
   };
 
   const rate = new RateEstimator();
+  // Bytes that crossed the network in this session, for the rate alone. Kept apart from
+  // `receivedBytes` because that one jumps when a resumed partial or an already-finished
+  // artifact is counted in, and a jump is not throughput.
+  let transferred = 0;
+  let lastEmitAt = -Infinity;
+
   // Monotonic, not Date.now(): a clock adjustment part-way through a multi-hundred-MB
   // download would otherwise show up as a negative or enormous interval.
-  const emit = (): void => {
-    rate.update(progress.receivedBytes, performance.now());
+  const emit = (force = false): void => {
+    const now = performance.now();
+    rate.update(transferred, now);
+    if (!force && now - lastEmitAt < PROGRESS_INTERVAL_MS) return;
+    lastEmitAt = now;
     progress.bytesPerSecond = rate.bytesPerSecond;
     progress.etaSeconds = rate.secondsRemaining(progress.receivedBytes, progress.totalBytes);
     options.onProgress?.({ ...progress });
   };
+
+  // Progress only arrives with bytes, so on a stalled connection nothing would ever say
+  // so: the ETA would sit on the last thing it quoted. Ticking keeps the clock moving —
+  // an empty second is a real sample of zero, and the ETA grows the way the wait does.
+  const heartbeat = setInterval(() => emit(true), HEARTBEAT_MS);
 
   try {
     let completedBytes = 0;
 
     for (const artifact of region.artifacts) {
       progress.currentArtifact = artifact.kind;
+      let artifactBytes = 0;
 
-      await downloadArtifact(artifact, options.signal, (bytesReceived) => {
+      await downloadArtifact(artifact, options.signal, (bytesReceived, source) => {
+        // A failed attempt gives its bytes back (negative), but they did cross the wire,
+        // so they stay counted for the rate.
+        if (source === 'transfer') transferred += Math.max(0, bytesReceived - artifactBytes);
+        artifactBytes = bytesReceived;
         progress.receivedBytes = completedBytes + bytesReceived;
         emit();
       });
 
       completedBytes += artifact.bytes;
       progress.receivedBytes = completedBytes;
-      emit();
+      emit(true);
     }
 
     progress.currentArtifact = null;
@@ -675,10 +750,21 @@ export async function downloadRegion(
     progress.etaSeconds = null;
     options.onProgress?.({ ...progress });
   } finally {
+    clearInterval(heartbeat);
     inFlight -= 1;
     await wakeLock.release();
   }
 }
+
+/**
+ * Least time between progress updates sent to the UI. Bytes are reported per block off
+ * the network, often a hundred times a second; nobody reads a label that fast, and each
+ * one is a DOM write.
+ */
+const PROGRESS_INTERVAL_MS = 250;
+
+/** How often progress is re-sent when no bytes arrive, so a stall is visible. */
+const HEARTBEAT_MS = 1_000;
 
 export async function deleteRegion(region: Region): Promise<void> {
   for (const artifact of region.artifacts) {

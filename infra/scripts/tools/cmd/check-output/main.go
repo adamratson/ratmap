@@ -76,6 +76,26 @@ func eachProps(path string, fn func(map[string]json.RawMessage) error) error {
 
 // eachFeature is eachProps with the feature's geometry type as well ("" for none).
 func eachFeature(path string, fn func(props map[string]json.RawMessage, geometry string) error) error {
+	return eachGeometry(path, func(p map[string]json.RawMessage, g geometry) error { return fn(p, g.Type) })
+}
+
+// geometry is a feature's geometry, its coordinates left unparsed until asked for.
+type geometry struct {
+	Type        string          `json:"type"`
+	Coordinates json.RawMessage `json:"coordinates"`
+}
+
+// point is a Point's position; ok=false for any other geometry, or none.
+func (g geometry) point() (lon, lat float64, ok bool) {
+	var c []float64
+	if g.Type != "Point" || json.Unmarshal(g.Coordinates, &c) != nil || len(c) < 2 {
+		return 0, 0, false
+	}
+	return c[0], c[1], true
+}
+
+// eachGeometry is eachProps with the feature's whole geometry (empty for none).
+func eachGeometry(path string, fn func(props map[string]json.RawMessage, g geometry) error) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -87,18 +107,16 @@ func eachFeature(path string, fn func(props map[string]json.RawMessage, geometry
 		if text := bytes.TrimSpace(bytes.TrimLeft(line, "\x1e")); len(text) > 0 {
 			var feature struct {
 				Properties map[string]json.RawMessage `json:"properties"`
-				Geometry   *struct {
-					Type string `json:"type"`
-				} `json:"geometry"`
+				Geometry   *geometry                  `json:"geometry"`
 			}
 			if err := json.Unmarshal(text, &feature); err != nil {
 				return fmt.Errorf("%s: line %d: %w", path, n, err)
 			}
-			geometry := ""
+			var g geometry
 			if feature.Geometry != nil {
-				geometry = feature.Geometry.Type
+				g = *feature.Geometry
 			}
-			if err := fn(feature.Properties, geometry); err != nil {
+			if err := fn(feature.Properties, g); err != nil {
 				return fmt.Errorf("%s: line %d: %w", path, n, err)
 			}
 		}
@@ -123,27 +141,47 @@ func number(raw json.RawMessage) (float64, string, bool) {
 	return f, n.String(), err == nil
 }
 
-// peaks checks known summit elevations, matched on name prefix (OSM often carries a
-// multilingual name — Zla Kolata is tagged "Zla Kolata / Kollate e Keqe").
+// peaks checks known summit elevations: the first peak whose name starts with the
+// summit's (OSM often carries a multilingual name — Zla Kolata is tagged "Zla Kolata /
+// Kollate e Keqe") and that stands within `near` of where the summit is.
+//
+// The position is what makes it that summit. On name alone, the planet holds others: the
+// 2026-11-30 global run failed "Ben Nevis ele=2682" on a namesake outside Scotland, once
+// build-peaks.sh began concatenating continents (africa first) where `osmium merge` had
+// sorted the whole planet by node id, which had put Scotland's first by luck. "Mont Blanc
+// de Cheilon" (3870 m, Valais) shares Mont Blanc's prefix the same way. Positions read from
+// the summit nodes in Geofabrik's extracts (2026-11-30); Mont Blanc's is its published one,
+// no cached extract holding it. Within `near`, the order is a continent's own, by node id.
 func peaks(path string, out io.Writer) error {
 	expected := []struct {
-		name string
-		ele  float64
-	}{{"Ben Nevis", 1345}, {"Mont Blanc", 4808}, {"Bobotov Kuk", 2523}, {"Zla Kolata", 2535}}
+		name     string
+		ele      float64
+		lon, lat float64
+	}{
+		{"Ben Nevis", 1345, -5.0035, 56.7969},
+		{"Mont Blanc", 4808, 6.8650, 45.8326},
+		{"Bobotov Kuk", 2523, 19.0347, 43.1281},
+		{"Zla Kolata", 2535, 19.8960, 42.4849},
+	}
 	const tolerance = 2
+	const near = 0.1 // degrees, in latitude and in longitude
 
 	type ele struct {
 		v    float64
 		text string
 	}
 	byName := map[string]ele{}
-	err := eachProps(path, func(p map[string]json.RawMessage) error {
+	err := eachGeometry(path, func(p map[string]json.RawMessage, g geometry) error {
 		name, ok := rawjson.String(p["name"])
 		v, text, isNum := number(p["ele"])
-		if !ok || !isNum {
+		lon, lat, isPoint := g.point()
+		if !ok || !isNum || !isPoint {
 			return nil
 		}
 		for _, e := range expected {
+			if math.Abs(lon-e.lon) > near || math.Abs(lat-e.lat) > near {
+				continue
+			}
 			if _, seen := byName[e.name]; !seen && strings.HasPrefix(name, e.name) {
 				byName[e.name] = ele{v, text}
 			}
@@ -509,32 +547,35 @@ func huts(path string, out io.Writer) error {
 	return nil
 }
 
-// routes checks build-routes.sh's output: every feature a LineString on one of the four
-// networks, national, regional and local routes all present in meaningful numbers, and
-// most of the national and regional ones named — a broken parent or label step leaves
-// names off while every count still passes. No floor for international routes: Scotland
-// has none of its own ways at that level (its E-path pieces are national stages).
+// routes checks build-routes.sh's output: every feature a LineString on one of the three
+// networks the app draws (iwn, nwn, rwn: ROUTE_NETWORKS in src/overlays/routes.ts),
+// national and regional routes both present in meaningful numbers, and most of them named
+// — a broken parent or label step leaves names off while every count still passes. No
+// floor for international routes: Scotland has none of its own ways at that level (its
+// E-path pieces are national stages). Local routes (lwn) are not kept since 2026-11-27
+// (normalize-routes), so one in the output is a broken level step, like any network the
+// app does not draw.
 //
-// Counted in lines, after normalize-routes has joined each route's ways. Floors are 30 to
-// 80 times below Scotland alone (normalize-routes over scotland-latest.osm.pbf,
-// 2026-11-18: 195 national, 158 regional and 1,559 local lines), loose enough for a narrow
-// test extract, tight enough that a broken filter, which produces zero, still fails.
+// Counted in lines, after normalize-routes has joined each route's ways. Floors are 30
+// times below Scotland alone (normalize-routes over scotland-latest.osm.pbf, 2026-11-18:
+// 195 national and 158 regional lines), loose enough for a narrow test extract, tight
+// enough that a broken filter, which produces zero, still fails.
 func routes(path string, out io.Writer) error {
 	minimum := []struct {
 		network string
 		n       int
-	}{{"nwn", 5}, {"rwn", 5}, {"lwn", 20}}
+	}{{"nwn", 5}, {"rwn", 5}}
 	histogram, named := map[string]int{}, map[string]int{}
-	notLines, unknown := 0, 0
+	notLines, unknown := 0, map[string]int{}
 	err := eachFeature(path, func(p map[string]json.RawMessage, geometry string) error {
 		net, ok := rawjson.String(p["network"])
 		if !ok {
 			return errors.New(`no "network"`)
 		}
 		switch net {
-		case "iwn", "nwn", "rwn", "lwn":
+		case "iwn", "nwn", "rwn":
 		default:
-			unknown++
+			unknown[net]++
 		}
 		histogram[net]++
 		if _, ok := rawjson.String(p["name"]); ok {
@@ -549,12 +590,19 @@ func routes(path string, out io.Writer) error {
 		return err
 	}
 	parts := []string{}
-	for _, net := range []string{"iwn", "nwn", "rwn", "lwn"} {
+	for _, net := range []string{"iwn", "nwn", "rwn"} {
 		parts = append(parts, fmt.Sprintf("%s x%d (%d named)", net, histogram[net], named[net]))
 	}
 	fmt.Fprintf(out, "  lines by network: %s\n", strings.Join(parts, ", "))
-	if unknown > 0 {
-		return failure(fmt.Sprintf("FAIL: %d features have a network the app does not draw — normalize-routes' level step likely broken", unknown))
+	if len(unknown) > 0 {
+		var nets []string
+		total := 0
+		for net, n := range unknown {
+			nets = append(nets, fmt.Sprintf("%s x%d", net, n))
+			total += n
+		}
+		sort.Strings(nets)
+		return failure(fmt.Sprintf("FAIL: %d features have a network the app does not draw (%s) — normalize-routes' level step likely broken", total, strings.Join(nets, ", ")))
 	}
 	if notLines > 0 {
 		return failure(fmt.Sprintf("FAIL: %d features are not LineStrings — the way export likely changed", notLines))

@@ -1,4 +1,4 @@
-{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-5, 56.8]}, "properties": {"name": "Ben Nevis", "ele": 1345.0, "lists": "munro"}}
+{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-5.0035, 56.7969]}, "properties": {"name": "Ben Nevis", "ele": 1345.0, "lists": "munro"}}
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-5, 56.8]}, "properties": {"name": "M0", "ele": 900, "lists": "munro"}}
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-5, 56.8]}, "properties": {"name": "M1", "ele": 901, "lists": "corbett;munro"}}
 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-5, 56.8]}, "properties": {"name": "M2", "ele": 902, "lists": "corbett;munro"}}

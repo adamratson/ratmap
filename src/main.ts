@@ -52,13 +52,11 @@ import { onPressHold } from './routes/press-hold';
 import { addRouteLayers } from './routes/route-layers';
 import { RoutePlanner, type RoutePoint, type RouteSummary } from './routes/route-planner';
 import {
-  openRouteLink,
   renderRoutePanel,
   renderRouteStrip,
   renderRoutesSheet,
   type RoutesUiDeps,
 } from './routes/routes-ui';
-import { LinkTooNew, payloadFromHash } from './routes/share-link';
 import { renderPlacesSheet } from './search/places-view';
 import { regionSearchIndexes } from './search/region-indexes';
 import { SearchBox } from './search/search-view';
@@ -410,13 +408,9 @@ function installAppLayers(): void {
 // theme-swap path above uses for the same reason.
 map.once('styledata', () => {
   installAppLayers();
-  // Not before: opening a route adds to the style, which throws until it will accept
-  // sources, and that would lose the link to a message about map styles. The route that
-  // was on screen comes back first, so a link opened over it offers it back (load()).
-  void restoreDraft().finally(() => {
-    openRouteFromLocation();
-    window.addEventListener('hashchange', openRouteFromLocation);
-  });
+  // Not before: putting the route back adds to the style, which throws until it will accept
+  // sources.
+  void restoreDraft();
 });
 
 const coverage = new RegionCoverage({
@@ -606,32 +600,6 @@ async function restoreDraft(): Promise<void> {
       action: { label: 'Resume', onSelect: () => planner.startFollowing() },
     });
   }
-}
-
-/**
- * Open a route link, if the address holds one (plans/route-sharing.md §4.3).
- *
- * At startup, and again on `hashchange`: a link tapped on Android with the app already open
- * is a same-document navigation, which reloads nothing.
- *
- * It need not wait for the regions on disk. A full link carries its legs, so nothing here
- * routes, and the profile re-measures itself when the restore lands (onDownloadedChange).
- *
- * The fragment is cleared once read, so a reload does not open the route again over
- * whatever has happened since. A link from a later ratmap keeps it: the update that can
- * read it reloads the page, and the link should still be there when it does.
- */
-function openRouteFromLocation(): void {
-  const payload = payloadFromHash(location.hash);
-  if (payload === null) return;
-
-  try {
-    openRouteLink(payload, routesUi());
-  } catch (err) {
-    status.toast((err as Error).message, { kind: 'error' });
-    if (err instanceof LinkTooNew) return;
-  }
-  history.replaceState(null, '', `${location.pathname}${location.search}`);
 }
 
 // Debug handle, same convention as __ratmapMap above: it lets the e2e suite assert on the

@@ -1,5 +1,11 @@
 # Route sharing — links, QR codes and better files, with no server
 
+**Status (2026-12-01): route links removed.** Adam dropped link sharing: it did not work in
+practice. The link codec (`share-link.ts`), the Send link and Copy link buttons, opening a
+`#r=` address, the received-route block and link pasting are gone; Share now offers GPX and
+GeoJSON files only, and Paste a route takes GPX or GeoJSON text. Everything below is the
+history of the attempt.
+
 **Status (2026-11-02): Stages A and B built; full links work end to end, not yet tried on a
 phone.** Planned 2026-09-30; §3's fixes landed the next day (§3 says how each was fixed and
 verified), and Stage B on 2026-11-02 (§5 says what was built and what was decided). §3.6

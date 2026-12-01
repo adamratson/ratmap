@@ -23,7 +23,6 @@ import {
   type AvalancheCell,
   type AvalancheSummary,
 } from './avalanche-sampler';
-import type { SenderStats } from './share-link';
 import { RouteFollower, type FollowState } from './follow';
 import { onPressHold } from './press-hold';
 import { WakeLock } from '../app/wake-lock';
@@ -80,8 +79,6 @@ export interface RouteSummary {
   avalanche: AvalancheSummary | null;
   /** Why there is no avalanche terrain breakdown, when reading it failed. */
   avalancheNote: string | null;
-  /** Set while the route on screen is one that arrived as a link, untouched. */
-  received: ReceivedLink | null;
   /**
    * Where the route's start is still to come from, when it was begun from its far end —
    * "Route here" on a summit — or from "Start from my location": waiting for a GPS fix, or
@@ -134,14 +131,6 @@ const START_FROM_LOCATION_MAX_M = 15_000;
 /** A fix older than this is not "where you are" any more. */
 const FRESH_FIX_MS = 2 * 60_000;
 
-/** What a route that arrived as a link brought with it, beyond the route itself. */
-export interface ReceivedLink {
-  /** The link's own payload, so it can be passed on exactly as it came. */
-  payload: string;
-  /** The sender's climb, measured on their map. Null if they had none to send. */
-  stats: SenderStats | null;
-}
-
 /**
  * A route that can be opened in the planner: a saved record, or an import.
  *
@@ -155,7 +144,6 @@ export interface LoadableRoute {
   coords: LngLat[];
   waypoints?: Waypoint[];
   legs?: LegSlot[];
-  received?: ReceivedLink;
 }
 
 export interface RoutePlannerOptions {
@@ -198,7 +186,6 @@ export interface DraftSnapshot {
   savedSignature: string | null;
   snapToPath: boolean;
   following: boolean;
-  received: ReceivedLink | null;
 }
 
 /**
@@ -317,8 +304,6 @@ export class RoutePlanner {
   private sacNote: string | null = null;
   private avalanche: AvalancheSummary | null = null;
   private avalancheNote: string | null = null;
-  /** The link the current draft came from. Tied to that draft: see {@link receivedLink}. */
-  private received: (ReceivedLink & { draft: RouteDraft }) | null = null;
 
   private follower: RouteFollower | null = null;
   /** Legs this planner's router computed since the page loaded: see invalidateRegions. */
@@ -655,7 +640,6 @@ export class RoutePlanner {
     this.loadedRouteId = null;
     this.loadedName = null;
     this.savedSignature = null;
-    this.received = null;
     this.profile = null;
     this.profileNote = null;
     this.sac = null;
@@ -700,7 +684,6 @@ export class RoutePlanner {
    */
   snapshot(): DraftSnapshot | null {
     if (this.draft.waypointCount === 0) return null;
-    const received = this.receivedLink();
     return {
       ...this.draft.toState(),
       routeId: this.loadedRouteId,
@@ -708,7 +691,6 @@ export class RoutePlanner {
       savedSignature: this.savedSignature,
       snapToPath: this.snapToPath,
       following: this.follower !== null,
-      received,
     };
   }
 
@@ -731,7 +713,6 @@ export class RoutePlanner {
     this.loadedName = saved.name;
     this.savedSignature = saved.savedSignature;
     this.snapToPath = saved.snapToPath;
-    this.received = saved.received ? { ...saved.received, draft: this.draft } : null;
     if (!this.active) {
       addRouteLayers(this.map, this.theme());
       this.active = true;
@@ -796,7 +777,6 @@ export class RoutePlanner {
       });
     }
 
-    this.received = route.received ? { ...route.received, draft: this.draft } : null;
     // Opened from the saved record, so it holds exactly what the record does.
     this.savedSignature = route.id ? signatureOf(this.draft) : null;
 
@@ -804,18 +784,6 @@ export class RoutePlanner {
 
     const opened = this.draft;
     return replaced ? () => this.reinstate(replaced, opened) : null;
-  }
-
-  /**
-   * The link behind the route on screen, while it still is that route.
-   *
-   * Goes as soon as the route is edited or replaced: the sender's climb belongs to the line
-   * they sent, and offering their figures against a different one would be a wrong number
-   * with someone else's name on it.
-   */
-  private receivedLink(): ReceivedLink | null {
-    if (this.received?.draft !== this.draft || this.draft.canUndo) return null;
-    return { payload: this.received.payload, stats: this.received.stats };
   }
 
   /** What opening `route` would throw away — null when the answer is nothing. */
@@ -1363,7 +1331,6 @@ export class RoutePlanner {
       sacNote: this.sacNote,
       avalanche: this.avalanche,
       avalancheNote: this.avalancheNote,
-      received: this.receivedLink(),
       startPrompt: this.startPrompt,
       name: this.getName(),
       saved: this.loadedRouteId !== null,

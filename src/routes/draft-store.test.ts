@@ -32,7 +32,6 @@ const DRAFT: DraftSnapshot = {
   savedSignature: null,
   snapToPath: true,
   following: true,
-  received: null,
 };
 
 beforeEach(() => {

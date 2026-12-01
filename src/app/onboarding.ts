@@ -1,6 +1,7 @@
 import type { StatusCentre } from '../ui/status';
 import { createInstallWatcher, INSTALL_RATIONALE, IOS_INSTALL_STEPS, isIos } from './install';
 import { bootstrapStorage, isStandalone } from './storage';
+import { hideInstallScreen, showInstallScreen } from './install-screen';
 
 // Storage + install onboarding (C1, C2): say why downloads are off, and what fixes it.
 
@@ -28,6 +29,16 @@ export function startStorageOnboarding({
     // Nothing to say when it works. This used to announce "Persistent storage granted" on
     // every single launch, which is a banner over the map for a state the user never has to
     // do anything about.
+    // Installing is the fix only for the two kinds below; anything else takes the screen
+    // away again — installed from its own prompt, say, with this tab still open.
+    const capabilityNow = installWatcher.capability();
+    if (
+      (storage.supported && storage.persisted) ||
+      (capabilityNow.kind !== 'prompt' && capabilityNow.kind !== 'manual-ios')
+    ) {
+      hideInstallScreen();
+    }
+
     if (storage.supported && storage.persisted) {
       status.setCondition('storage', null);
       return;
@@ -45,28 +56,30 @@ export function startStorageOnboarding({
     const capability = installWatcher.capability();
 
     if (capability.kind === 'prompt') {
+      const install = (): void => {
+        void capability.prompt().then(
+          (outcome) => {
+            if (outcome === 'accepted') void renderStorageStatus();
+          },
+          (err: Error) => {
+            promptFailure = err.message;
+            void renderStorageStatus();
+          },
+        );
+      };
+      // In a tab, nothing can be downloaded: said with the whole screen, and the banner
+      // stays behind it for anyone who looks at the map first.
+      showInstallScreen({ kind: 'prompt', install });
       status.setCondition('storage', {
         message: 'Install ratmap to download maps for offline use.',
         kind: 'warn',
-        action: {
-          label: 'Install',
-          onSelect: () => {
-            void capability.prompt().then(
-              (outcome) => {
-                if (outcome === 'accepted') void renderStorageStatus();
-              },
-              (err: Error) => {
-                promptFailure = err.message;
-                void renderStorageStatus();
-              },
-            );
-          },
-        },
+        action: { label: 'Install', onSelect: install },
       });
       return;
     }
 
     if (capability.kind === 'manual-ios') {
+      showInstallScreen({ kind: 'ios' });
       status.setCondition('storage', {
         message: 'Add ratmap to your Home Screen to download maps.',
         kind: 'warn',

@@ -55,6 +55,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  document.body.innerHTML = '';
+  sessionStorage.clear();
 });
 
 describe('storage onboarding (C1, C2)', () => {
@@ -161,5 +163,57 @@ describe('renderInstallSheet', () => {
     expect([...body.querySelectorAll('.install-steps li')].map((li) => li.textContent)).toEqual([
       ...IOS_INSTALL_STEPS,
     ]);
+  });
+});
+describe('the install screen', () => {
+  const screen = () => document.getElementById('install-screen');
+
+  it('covers the app with the Home Screen steps on iOS, where nothing downloads in a tab', async () => {
+    env.ios = true;
+    env.capability = { kind: 'manual-ios' };
+    await start();
+
+    expect(screen()).not.toBeNull();
+    expect(screen()!.getAttribute('aria-modal')).toBe('true');
+    expect(screen()!.textContent).toContain('Add ratmap to your Home Screen');
+    expect([...screen()!.querySelectorAll('.install-steps li')].map((li) => li.textContent)).toEqual([
+      ...IOS_INSTALL_STEPS,
+    ]);
+    // The banner stays behind it.
+    expect(banner().message).toMatch(/Home Screen/);
+  });
+
+  it('installs from its own button where the browser can prompt', async () => {
+    const prompt = vi.fn(async () => 'accepted' as const);
+    env.capability = { kind: 'prompt', prompt };
+    await start();
+
+    screen()!.querySelector<HTMLButtonElement>('.install-screen-install')!.click();
+    expect(prompt).toHaveBeenCalled();
+  });
+
+  it('can be put aside to look at the map, for the rest of the visit', async () => {
+    env.capability = { kind: 'manual-ios' };
+    await start();
+    screen()!.querySelector<HTMLButtonElement>('.install-screen-later')!.click();
+    expect(screen()).toBeNull();
+
+    // Asked again — a capability change re-runs the check — it stays aside.
+    env.listeners.forEach((listener) => listener());
+    await vi.waitFor(() => expect(status.setCondition.mock.calls.length).toBeGreaterThan(1));
+    expect(screen()).toBeNull();
+  });
+
+  it('is not shown once installed, nor where installing would not help', async () => {
+    env.storage = { supported: true, persisted: true };
+    env.capability = { kind: 'manual-ios' };
+    await start();
+    expect(screen()).toBeNull();
+
+    vi.clearAllMocks();
+    env.storage = { supported: true, persisted: false };
+    env.capability = { kind: 'none', reason: 'unsupported' };
+    await start();
+    expect(screen()).toBeNull();
   });
 });

@@ -747,6 +747,79 @@ textarea {
   margin-bottom: 0.4rem;
 }
 
+/* The install screen (src/app/install-screen.ts): the whole screen, over everything, in
+   a browser tab where installing is what turns ratmap on. */
+#install-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: calc(1.5rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
+  background: var(--surface);
+  color: var(--text);
+}
+
+.install-screen-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 24rem;
+}
+
+.install-screen-mark {
+  width: 4rem;
+  height: 4rem;
+}
+
+#install-screen h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: 1.15;
+}
+
+#install-screen h1:focus {
+  outline: none;
+}
+
+.install-screen-lede {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.install-screen-steps {
+  font-size: var(--text-md);
+  color: var(--text);
+}
+
+.install-screen-install {
+  min-height: 3rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.install-screen-later {
+  align-self: flex-start;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .settings-row {
   display: flex;
   align-items: center;

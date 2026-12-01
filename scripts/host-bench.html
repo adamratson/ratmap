@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ratmap · host download benchmark</title>
+<!--
+  Compares how fast candidate hosts deliver one region artifact *to a browser*, fetched the
+  way src/regions/downloader.ts fetches it: 4 MiB Range requests, several in flight at once.
+
+  Why a browser page and not curl: curl opens a separate connection per request, but a
+  browser talking to an HTTP/2 host sends every request over one connection, which is
+  what users get. The numbers from the two disagree (measured 2026-11-29: Krystal gave
+  18–23 MB/s to 12 curl connections, 13–16 MB/s to 12 browser requests).
+
+  Fairness:
+  - Hosts take turns within each round, and the starting host rotates between rounds, so
+    no host always runs at the same point in a speed swing. Krystal's speed has swung
+    3–20 MB/s in the space of a day.
+  - Every host in a round reads the same randomly chosen byte range, so a range one host
+    has warm in a cache is no advantage over the next round.
+  - `cache: 'no-store'` keeps the browser's own cache out of it.
+
+  Upload the *same file* to every host. The page checks that the sizes match.
+
+  Each bucket needs CORS that allows GET with a Range header from this page's origin.
+  `Access-Control-Allow-Origin: *` is simplest; Krystal's bucket already sends it.
+
+  Open it through the dev server: npm run dev, then http://localhost:5173/scripts/host-bench.html
+-->
+<style>
+  :root { color-scheme: light dark; --fg: #1d2125; --muted: #5b6570; --line: #d6dbe0; --bg: #fff; --accent: #2a6f97; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6e9ec; --muted: #9aa4ae; --line: #2f363d; --bg: #0e1114; --accent: #7ab8db; --bad: #f28b82; } }
+  body { font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .25rem; }
+  p.lead { color: var(--muted); margin: 0 0 1.5rem; }
+  label { display: block; font-weight: 600; margin: 1rem 0 .3rem; }
+  .hint { font-weight: 400; color: var(--muted); font-size: .9em; }
+  textarea, input { font: 13px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  textarea { min-height: 7rem; }
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+  button { font: inherit; padding: .5rem 1.1rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; margin: 1.25rem .5rem 0 0; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { color: var(--muted); margin: 1rem 0; min-height: 1.5em; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: .35rem .6rem; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  td.best { color: var(--accent); font-weight: 700; }
+  td.err { color: var(--bad); }
+  pre { white-space: pre-wrap; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Host download benchmark</h1>
+<p class="lead">How fast each host delivers the same file to this browser, fetched the way ratmap's downloader fetches it.</p>
+
+<label for="hosts">Hosts <span class="hint">— one per line: <code>label | URL of the same file on that host</code>, optionally <code>| size in bytes</code> if the host hides it</span></label>
+<textarea id="hosts" spellcheck="false">Krystal | https://ratmap-tiles.uk-lon-1.katapultobjects.com/regions/albania/albania-contours-1.pmtiles</textarea>
+
+<div class="row">
+  <div><label for="concurrency">Requests at once <span class="hint">comma list</span></label><input id="concurrency" value="12"></div>
+  <div><label for="mib">MiB per test</label><input id="mib" type="number" min="4" step="4" value="64"></div>
+  <div><label for="chunk">Chunk MiB</label><input id="chunk" type="number" min="1" value="4"></div>
+  <div><label for="rounds">Rounds</label><input id="rounds" type="number" min="1" value="3"></div>
+</div>
+
+<button id="run">Run</button><button id="stop" class="secondary" disabled>Stop</button><button id="copy" class="secondary" disabled>Copy results</button>
+<div id="status"></div>
+<div id="results"></div>
+<pre id="log"></pre>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const MiB = 1024 * 1024;
+let controller = null;
+let lastReport = '';
+
+function parseHosts() {
+  return $('hosts').value.split('\n').map((l) => l.trim()).filter(Boolean).map((line, i) => {
+    // Optional third field: the file's size in bytes, for hosts that hide it from CORS.
+    const [a, b, size] = line.includes('|') ? line.split('|').map((s) => s.trim()) : [`host ${i + 1}`, line];
+    return { label: a, url: b, knownSize: Number(size) || null };
+  });
+}
+
+const log = (msg) => { $('log').textContent += msg + '\n'; };
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+/**
+ * File size, plus a check that Range requests work cross-origin.
+ *
+ * The size comes from the range response's Content-Range where the host exposes it to
+ * CORS, and otherwise from a HEAD's Content-Length, which browsers always expose. Hosts
+ * differ: Krystal doesn't expose Content-Range, and Mapterhorn sends no CORS headers on
+ * HEAD at all.
+ */
+async function probe(host, signal) {
+  const t0 = performance.now();
+  let r;
+  try {
+    r = await fetch(host.url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', signal });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    throw new Error(`${host.label}: the Range request was blocked — check the bucket's CORS settings`);
+  }
+  const ttfb = performance.now() - t0;
+  await r.arrayBuffer();
+  if (r.status !== 206) throw new Error(`${host.label}: expected 206 for a Range request, got ${r.status}`);
+
+  let total = host.knownSize || Number((r.headers.get('Content-Range') || '').split('/')[1]);
+  if (!total) {
+    try {
+      const head = await fetch(host.url, { method: 'HEAD', cache: 'no-store', signal });
+      total = Number(head.headers.get('Content-Length'));
+    } catch (err) {
+      if (signal.aborted) throw err;
+    }
+  }
+  if (!total) {
+    throw new Error(
+      `${host.label}: can't read the file size (Content-Range isn't exposed and HEAD is blocked). ` +
+        'Add it as a third field: label | URL | bytes',
+    );
+  }
+  return { total, ttfb };
+}
+
+/** `bytes` from `offset`, as `chunk`-sized ranges with `parallel` in flight — the downloader's pattern. */
+async function measure(url, offset, bytes, chunk, parallel, signal) {
+  const starts = [];
+  for (let s = offset; s < offset + bytes; s += chunk) starts.push(s);
+  let next = 0;
+  let received = 0;
+  const firstBytes = [];
+  const t0 = performance.now();
+  async function worker() {
+    while (next < starts.length) {
+      const start = starts[next++];
+      const end = Math.min(start + chunk, offset + bytes) - 1;
+      const sent = performance.now();
+      const r = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, cache: 'no-store', signal });
+      if (r.status !== 206) throw new Error(`range ${start}-${end}: status ${r.status}`);
+      const reader = r.body.getReader();
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (got === 0) firstBytes.push(performance.now() - sent);
+        got += value.byteLength;
+      }
+      if (got !== end - start + 1) throw new Error(`range ${start}-${end}: got ${got} bytes`);
+      received += got;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(parallel, starts.length) }, worker));
+  const seconds = (performance.now() - t0) / 1000;
+  return { mbps: received / 1e6 / seconds, seconds, firstByteMs: median(firstBytes) };
+}
+
+function render(hosts, levels, rounds, results) {
+  const head = `<tr><th>Host</th><th>At once</th>${Array.from({ length: rounds }, (_, i) => `<th>Round ${i + 1}</th>`).join('')}<th>Median MB/s</th><th>First byte</th></tr>`;
+  const medians = new Map();
+  for (const h of hosts) for (const p of levels) {
+    const ok = (results.get(`${h.label}|${p}`) || []).filter((x) => x && !x.error);
+    if (ok.length) medians.set(`${h.label}|${p}`, median(ok.map((x) => x.mbps)));
+  }
+  const bestFor = new Map(levels.map((p) => [p, Math.max(-1, ...hosts.map((h) => medians.get(`${h.label}|${p}`) ?? -1))]));
+  const rows = [];
+  for (const p of levels) for (const h of hosts) {
+    const key = `${h.label}|${p}`;
+    const cells = Array.from({ length: rounds }, (_, i) => {
+      const x = (results.get(key) || [])[i];
+      if (!x) return '<td></td>';
+      if (x.error) return `<td class="err" title="${x.error.replace(/"/g, '&quot;')}">error</td>`;
+      return `<td>${x.mbps.toFixed(1)}</td>`;
+    }).join('');
+    const m = medians.get(key);
+    const ok = (results.get(key) || []).filter((x) => x && !x.error);
+    const best = hosts.length > 1 && m !== undefined && m === bestFor.get(p);
+    rows.push(`<tr><td>${h.label}</td><td>${p}</td>${cells}<td class="${best ? 'best' : ''}">${m === undefined ? '' : m.toFixed(1)}</td><td>${ok.length ? Math.round(median(ok.map((x) => x.firstByteMs))) + ' ms' : ''}</td></tr>`);
+  }
+  $('results').innerHTML = `<table>${head}${rows.join('')}</table>`;
+
+  // Plain-text copy for pasting into a note or a chat.
+  const lines = [`Host benchmark ${new Date().toISOString()} · ${navigator.userAgent}`];
+  for (const p of levels) for (const h of hosts) {
+    const xs = (results.get(`${h.label}|${p}`) || []).map((x) => (x ? (x.error ? 'err' : x.mbps.toFixed(1)) : '-'));
+    const m = medians.get(`${h.label}|${p}`);
+    lines.push(`${h.label}, ${p} at once: ${xs.join(' / ')} MB/s · median ${m === undefined ? '-' : m.toFixed(1)}`);
+  }
+  lastReport = lines.join('\n');
+}
+
+$('run').onclick = async () => {
+  const hosts = parseHosts();
+  const levels = $('concurrency').value.split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
+  const bytes = Math.max(1, Number($('mib').value)) * MiB;
+  const chunk = Math.max(1, Number($('chunk').value)) * MiB;
+  const rounds = Math.max(1, parseInt($('rounds').value, 10));
+  if (!hosts.length || !levels.length) return;
+
+  controller = new AbortController();
+  const { signal } = controller;
+  $('run').disabled = true; $('stop').disabled = false; $('copy').disabled = true;
+  $('log').textContent = '';
+  const results = new Map();
+  const status = (s) => { $('status').textContent = s; };
+
+  try {
+    status('Checking each host…');
+    for (const h of hosts) {
+      const { total, ttfb } = await probe(h, signal);
+      h.size = total;
+      log(`${h.label}: ${(total / 1e6).toFixed(1)} MB, first request ${Math.round(ttfb)} ms`);
+      if (total < bytes) throw new Error(`${h.label}'s file is ${(total / MiB).toFixed(0)} MiB, smaller than the ${bytes / MiB} MiB per test`);
+    }
+    // The same file everywhere: every host reads the same range each round. Different
+    // files (public test files on hosts you have no account with): each reads its own
+    // random range across its whole file — a shared range would confine big files to
+    // their first few hundred MB, the part a CDN is most likely to have cached.
+    const sameFile = hosts.every((h) => h.size === hosts[0].size);
+    if (!sameFile) log('Files differ in size, so each host reads its own random range.');
+    const randomOffset = (size) => Math.floor(Math.random() * (Math.floor((size - bytes) / chunk) + 1)) * chunk;
+
+    for (let round = 0; round < rounds; round++) {
+      const shared = randomOffset(hosts[0].size);
+      for (let k = 0; k < hosts.length; k++) {
+        const h = hosts[(k + round) % hosts.length];
+        const offset = sameFile ? shared : randomOffset(h.size);
+        for (const p of levels) {
+          const key = `${h.label}|${p}`;
+          status(`Round ${round + 1} of ${rounds}: ${h.label}, ${p} at once…`);
+          let result;
+          try {
+            result = await measure(h.url, offset, bytes, chunk, p, signal);
+          } catch (err) {
+            if (signal.aborted) throw err;
+            result = { error: err.message };
+            log(`${h.label} round ${round + 1}: ${err.message}`);
+          }
+          const list = results.get(key) || [];
+          list[round] = result;
+          results.set(key, list);
+          render(hosts, levels, rounds, results);
+        }
+      }
+    }
+    status('Done.');
+  } catch (err) {
+    status(signal.aborted ? 'Stopped.' : `Stopped: ${err.message}`);
+  } finally {
+    $('run').disabled = false; $('stop').disabled = true; $('copy').disabled = !lastReport;
+    controller = null;
+  }
+};
+
+$('stop').onclick = () => controller?.abort();
+$('copy').onclick = () => navigator.clipboard.writeText(lastReport);
+</script>
+</body>
+</html>

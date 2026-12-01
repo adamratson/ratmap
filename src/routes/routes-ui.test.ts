@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openRouteLink, renderRoutePanel, renderRoutesSheet } from './routes-ui';
+import { openRouteLink, renderRoutePanel, renderRouteStrip, renderRoutesSheet } from './routes-ui';
 import { encodeRouteLink, LinkDamaged } from './share-link';
 import { summariseAvalancheTerrain } from './avalanche-sampler';
 import { pathLengthMetres } from './geo';
@@ -919,5 +919,48 @@ describe('before a route is drawn', () => {
 
     const asking = renderWith({ waypointCount: 1, startPrompt: { kind: 'locating' } });
     expect(button(asking.container).hidden).toBe(true);
+  });
+});
+
+describe('the route strip', () => {
+  const PROFILE = {
+    points: [
+      { distanceM: 0, ele: 100, lngLat: [0, 0] },
+      { distanceM: 4100, ele: 900, lngLat: [0, 0] },
+      { distanceM: 8200, ele: 120, lngLat: [0, 0] },
+    ],
+    ascentM: 812,
+    descentM: 780,
+    minEle: 100,
+    maxEle: 900,
+    coverage: 1,
+  } as unknown as RouteSummary['profile'];
+  const strip = (summary: Partial<RouteSummary>) => {
+    const button = document.createElement('button');
+    renderRouteStrip({ ...BASE, ...summary }, button);
+    return button;
+  };
+
+  it('sums the route up in a line: distance, climb, time, and the shape of the climb', () => {
+    const button = strip({ profile: PROFILE });
+    expect(button.hidden).toBe(false);
+    const figures = button.querySelector('.route-strip-figures')!.textContent!;
+    expect(figures).toContain('8.20 km');
+    expect(figures).toContain('↑ 812 m');
+    expect(figures.split(' · ')).toHaveLength(3);
+    expect(button.querySelector('svg.route-strip-chart')).not.toBeNull();
+    expect(button.getAttribute('aria-label')).toMatch(/^Planned route: 8\.20 km/);
+  });
+
+  it('gives the distance alone until there is a profile, and says when legs are still coming', () => {
+    expect(strip({}).querySelector('.route-strip-figures')!.textContent).toBe('8.20 km');
+    expect(strip({}).querySelector('svg')).toBeNull();
+    expect(strip({ pendingLegs: 1 }).textContent).toMatch(/working out the route/);
+  });
+
+  it('stays hidden until there is a route to sum up', () => {
+    expect(strip({ waypointCount: 1 }).hidden).toBe(true);
+    expect(strip({ active: false }).hidden).toBe(true);
+    expect(strip({ active: false, following: true }).hidden).toBe(false);
   });
 });

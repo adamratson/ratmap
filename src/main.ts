@@ -54,6 +54,7 @@ import { RoutePlanner, type RoutePoint, type RouteSummary } from './routes/route
 import {
   openRouteLink,
   renderRoutePanel,
+  renderRouteStrip,
   renderRoutesSheet,
   type RoutesUiDeps,
 } from './routes/routes-ui';
@@ -159,6 +160,7 @@ const sheet = new BottomSheet({
 (window as unknown as { __ratmapSheet: BottomSheet }).__ratmapSheet = sheet;
 
 sheet.peek.innerHTML = `
+  <button id="route-strip" type="button" hidden></button>
   <div id="search" role="search">
     <input id="search-input" type="search" placeholder="Search places and summits"
            aria-label="Search places and summits"
@@ -170,6 +172,14 @@ sheet.peek.innerHTML = `
     <div id="chips"></div>
   </div>
 `;
+
+// The route in a line while the sheet is at rest: a tap brings the panel back up. The
+// panel may still be the open view, just dragged down, so the sheet is opened as well.
+const routeStrip = document.querySelector<HTMLButtonElement>('#route-strip')!;
+routeStrip.addEventListener('click', () => {
+  openPlanView();
+  sheet.open('content');
+});
 
 
 /**
@@ -520,6 +530,7 @@ const planner = new RoutePlanner({
     wasFollowing = summary.following;
     if (summary.following || summary.waypointCount === 0) status.setCondition('resume-follow', null);
 
+    renderRouteStrip(summary, routeStrip);
     views.setPlan(
       routeInProgress
         ? { mode: summary.following ? 'Following' : 'Planning', open: openPlanView }

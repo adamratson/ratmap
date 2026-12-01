@@ -86,6 +86,42 @@ export function renderRoutePanel(summary: RouteSummary, deps: RoutesUiDeps): voi
   }
 }
 
+/**
+ * The route in a line, for the sheet at rest: distance, climb and time, and the shape of
+ * the climb. Drag the panel down while planning and the map is all but the whole screen,
+ * with the figures still in sight; tap the strip for the full panel. Hidden until there
+ * is a route to sum up.
+ */
+export function renderRouteStrip(summary: RouteSummary, strip: HTMLElement): void {
+  const show = (summary.active || summary.following) && summary.waypointCount >= 2;
+  strip.hidden = !show;
+  if (!show) {
+    strip.replaceChildren();
+    return;
+  }
+
+  const parts = [formatDistance(summary.distanceM)];
+  if (summary.profile) {
+    parts.push(
+      `↑ ${formatElevationChange(summary.profile.ascentM)}`,
+      formatWalkingTime(naismithSeconds(summary.distanceM, summary.profile.ascentM)),
+    );
+  }
+  const figures = el('span', 'route-strip-figures', parts.join(' · '));
+  if (summary.pendingLegs > 0) figures.textContent = `${parts[0]} · working out the route…`;
+
+  const chart = summary.profile
+    ? renderProfileChart(summary.profile, { width: 160, height: 28, currentDistanceM: summary.currentDistanceM })
+    : null;
+  // Its own class, not the panel chart's: one profile on the page is `.profile-chart`.
+  chart?.setAttribute('class', 'route-strip-chart');
+  strip.replaceChildren(figures, ...(chart ? [chart] : []));
+  strip.setAttribute(
+    'aria-label',
+    `${summary.following ? 'Following' : 'Planned'} route: ${parts.join(', ')}. Show the route panel`,
+  );
+}
+
 /** What the save form held when the panel was last drawn. */
 interface SaveFormState {
   value: string;

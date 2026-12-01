@@ -1128,6 +1128,49 @@ textarea {
   visibility: hidden;
 }
 
+/* The route in a line, while the sheet is at rest (renderRouteStrip, routes-ui.ts): the
+   panel's figures and the climb's shape, for planning with the map all but full-screen.
+   Only at peek — open, the panel itself says all this — and never docked, where the panel
+   is always open. */
+/* A line, not a box: it is there to leave the map room. Below the 44 pt touch size on
+   purpose — the Planning chip under it is the full-size way back to the panel. */
+#route-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  height: 2rem;
+  padding: 0 0.15rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#route-strip[hidden],
+#sheet:not(.at-peek) #route-strip {
+  display: none;
+}
+
+.route-strip-figures {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#route-strip .route-strip-chart {
+  display: block;
+  overflow: visible;
+  flex: 1;
+  min-width: 3rem;
+  height: 1.4rem;
+  margin: 0;
+}
+
 /* The destinations: five chips sharing the row (see .chip). */
 .peek-row {
   display: flex;
@@ -2793,6 +2836,11 @@ textarea {
    the condition differs. `hover: hover` alongside `pointer: fine` is what excludes a
    large touch tablet, which still wants the touch sheet even at this width. */
 @media (pointer: fine) and (hover: hover) and (min-width: 60rem) {
+  /* The panel is always open here, with the route's figures in it. */
+  #route-strip {
+    display: none;
+  }
+
   #sheet {
     right: auto;
     width: 24rem;

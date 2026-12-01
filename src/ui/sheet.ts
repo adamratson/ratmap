@@ -307,6 +307,13 @@ export class BottomSheet {
     // for callers that use it as an "is a view open" signal (sheet-views.ts), and the at-*
     // classes below still follow it, so a docked "peek" still hides the empty body — only
     // the *transform* collapses to "always shown".
+    //
+    // The class first: the peek row clears the home indicator only at peek (style.css,
+    // #sheet.at-peek .sheet-peek), so its height — which offsets() measures — depends on
+    // it. Measured before the switch, a sheet closing to peek stopped 34 pt short.
+    for (const candidate of DETENTS) {
+      this.element.classList.toggle(`at-${candidate}`, candidate === detent);
+    }
     const offset = prefersDockedSheet() ? 0 : this.offsets()[detent];
 
     // A recompute that lands on the offset already declared must not touch the
@@ -326,9 +333,6 @@ export class BottomSheet {
       this.spacer.style.height = `${offset}px`;
     }
 
-    for (const candidate of DETENTS) {
-      this.element.classList.toggle(`at-${candidate}`, candidate === detent);
-    }
     // Only scrollable once there is somewhere to scroll: at peek, a scrollable body
     // swallows the drag that is trying to open the sheet.
     this.scroller.style.overflowY = detent === 'peek' ? 'hidden' : 'auto';

@@ -1096,7 +1096,14 @@ textarea {
      be dead space stacked on dead space at exactly the detent (peek) the mobile redesign
      tuned hardest to keep small. Docked desktop mode restores top padding on its own,
      below, since it hides the grip and needs the breathing room that padding gave it. */
-  padding: 0 0.9rem calc(0.4rem + env(safe-area-inset-bottom));
+  padding: 0 0.9rem 0.4rem;
+}
+
+/* Only at rest: open, the peek row is no longer at the bottom of the screen, and the
+   home indicator's space under it was a 34 pt gap between the chips and the view in the
+   installed app (the sheet body pads its own bottom for it). */
+#sheet.at-peek .sheet-peek {
+  padding-bottom: calc(0.4rem + env(safe-area-inset-bottom));
 }
 
 .sheet-scroll {

@@ -41,7 +41,7 @@ import { addPeaksLayer, peakAt } from './overlays/peaks';
 import { sacPathAt } from './overlays/sac';
 import { setUpLocation } from './location/location-ui';
 import { PointMarker } from './map/point-marker';
-import { NO_INSET, type ViewInset } from './map/view-inset';
+import { NO_INSET, insetOffset, type ViewInset } from './map/view-inset';
 import { readLastView, rememberView } from './map/last-view';
 import type { PeakProperties } from './overlays/peaks';
 import { RegionCoverage } from './regions/coverage';
@@ -819,7 +819,7 @@ map.on('contextmenu', (e) => {
   e.preventDefault();
   if (planner.isEditing()) return;
   markCoordsGestureUsed();
-  showCoordsSheet(e.lngLat);
+  selectPoint(e.lngLat);
 });
 
 onPressHold(map.getCanvasContainer(), {
@@ -828,9 +828,20 @@ onPressHold(map.getCanvasContainer(), {
     // Found it: the summit card's tip about it can go.
     markCoordsGestureUsed();
     const rect = map.getCanvasContainer().getBoundingClientRect();
-    showCoordsSheet(map.unproject([point.x - rect.left, point.y - rect.top]));
+    selectPoint(map.unproject([point.x - rect.left, point.y - rect.top]));
   },
 });
+
+/**
+ * A point picked on the map: its sheet, and the map moved to put it in the middle of what
+ * the sheet leaves showing — the sheet opening over it otherwise hid the very point it
+ * was about, on a phone. After the sheet has opened, so the move knows how much it covers.
+ * The zoom stays: the person chose it.
+ */
+function selectPoint(lngLat: maplibregl.LngLat): void {
+  showCoordsSheet(lngLat);
+  map.easeTo({ center: lngLat.wrap(), offset: insetOffset(viewInset()) });
+}
 
 map.on('mousemove', (e) => {
   // Editing a route owns the cursor (crosshair); don't fight it over summits.

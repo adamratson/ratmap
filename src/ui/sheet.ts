@@ -282,12 +282,15 @@ export class BottomSheet {
         ),
     );
 
+    const contentOffset = Math.min(content, peek);
     return {
       peek,
       // Never below the resting position: a view whose content is shorter than the peek
       // row would otherwise open by moving the sheet *down*.
-      content: Math.min(content, peek),
-      full: Math.max(0, (1 - FULL_FRACTION) * height),
+      content: contentOffset,
+      // No further up than the content reaches: past it a drag only laid empty sheet over
+      // the map (2026-12-01). A view too long for the middle detent still opens to 92%.
+      full: Math.min(contentOffset, Math.max((1 - FULL_FRACTION) * height, height - wanted)),
     };
   }
 

@@ -258,10 +258,25 @@ describe('BottomSheet', () => {
     // of the screen by construction. Its own height is now the containing block's real
     // height (inset:0, not vh — see the CSS comment on #sheet), so the same 8% sliver
     // has to be an explicit offset instead.
+    // Content longer than the screen, so the fullest detent is the cap.
+    heights['.sheet-body'] = 2000;
     const sheet = new BottomSheet({ element: container });
     sheet.open('full');
 
     expect(sheet.visibleHeight()).toBeCloseTo(700 * 0.92, 0);
+  });
+
+  it('opens no further than its content: past it a drag only covered more map', () => {
+    heights['.sheet-peek'] = 80;
+    heights['.sheet-body'] = 200;
+    const sheet = new BottomSheet({ element: container });
+
+    sheet.open('content');
+    const content = sheet.visibleHeight();
+    sheet.open('full');
+    expect(sheet.visibleHeight()).toBe(content);
+    // Grip, peek row and the view itself, and nothing more.
+    expect(sheet.visibleHeight()).toBeLessThanOrEqual(20 + 80 + 200);
   });
 
   it('does not depend on window.innerHeight at all', () => {

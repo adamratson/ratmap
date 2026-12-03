@@ -1524,6 +1524,83 @@ textarea {
   list-style: none;
 }
 
+/* Regions already on the phone, folded to one line above the offers: they are yours, not
+   choices, and listed in full they pushed what could be downloaded off the sheet. */
+.regions-held {
+  margin-top: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.regions-held-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.regions-held-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The fold's state, drawn: a chevron that turns as it opens. */
+.regions-held-toggle::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 2px solid var(--text-faint);
+  border-bottom: 2px solid var(--text-faint);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.regions-held-toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+
+.regions-held-title {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.regions-held-count {
+  font-size: 0.75rem;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.regions-update-all {
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.regions-update-all:disabled {
+  background: var(--border);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.regions-held-list[hidden] {
+  display: none;
+}
+
 /* Withdrawn regions still occupying storage. Set apart from the catalogue above rather
    than mixed into it: these are not offers, they are leftovers, and the only thing anyone
    can do with one is delete it. */

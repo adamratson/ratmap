@@ -28,13 +28,24 @@ import type { Theme } from '../ui/theme';
 const ARM_TIMEOUT_MS = 5000;
 
 /**
- * How many nearby regions to offer before the user has typed anything.
+ * How many regions not yet on the phone to offer before the user has typed anything.
  *
  * The catalogue covers the whole globe, so listing it is not a list — it is a wall. What
  * someone opening this sheet almost always wants is the ground they are looking at, which
- * is what the map is already centred on.
+ * is what the map is already centred on. Four, not six (2026-12-01): the rest is a search
+ * away, and every row is sheet over the map.
  */
-const NEARBY_COUNT = 6;
+const NEARBY_COUNT = 4;
+
+/**
+ * Whether the Downloaded fold is open. Kept across drawings, as the sheet redraws itself
+ * after every download and delete: an update finishing must not fold away the next one's
+ * progress.
+ */
+let heldOpen = false;
+
+/** Set while Update all works through its list, one region at a time. */
+let updatingAll = false;
 
 /** Cap on search results: a one-letter query matches half the planet. */
 const MAX_RESULTS = 40;
@@ -252,8 +263,17 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
            placeholder="Search regions" aria-label="Search regions" />`
     }
     <p class="regions-notice" role="status" hidden></p>
+    <section class="regions-held" hidden>
+      <div class="regions-held-head">
+        <button type="button" class="regions-held-toggle" aria-expanded="false"
+          aria-controls="regions-held-list"><span class="regions-held-title">Downloaded</span>
+          <span class="regions-held-count"></span></button>
+        <button type="button" class="regions-update-all"></button>
+      </div>
+      <ul class="regions-list regions-held-list" id="regions-held-list" hidden></ul>
+    </section>
     <p class="regions-hint" aria-live="polite"></p>
-    <ul class="regions-list"></ul>
+    <ul class="regions-list regions-offered"></ul>
     <div class="regions-orphans" hidden>
       <h3>Not in the catalogue</h3>
       <p class="regions-orphans-note"></p>
@@ -267,7 +287,7 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
   // Only one drawing listens to an outside box at a time: a download redraws the view.
   detachSearch?.();
   detachSearch = null;
-  const list = container.querySelector<HTMLUListElement>('.regions-list')!;
+  const list = container.querySelector<HTMLUListElement>('.regions-offered')!;
   currentSheet = { container, list, deps };
 
   // After every wait below: has another view, or a later drawing of this one, taken the
@@ -302,14 +322,24 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
   const statuses = await regionStatuses(manifest.regions);
   if (replaced()) return;
 
+  // On the phone already: folded away, apart from the list of what could be downloaded.
+  // Never filtered by the search box, like the orphans below — it is a short list of your
+  // own, not a catalogue to be searched.
+  const held = manifest.regions
+    .filter((region) => isHeld(statuses.get(region.id)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const heldIds = new Set(held.map((region) => region.id));
+  const offered = manifest.regions.filter((region) => !heldIds.has(region.id));
+  const openHeld = drawHeld(container, held, statuses, deps);
+
   // What the list is currently showing. Panning across a region's interior produces the
   // same answer over and over, and rebuilding the rows each time would fight the thumb
   // that is scrolling them.
   let drawn: string | null = null;
 
   const draw = (query: string): void => {
-    const matches = query.trim() ? searchRegions(manifest.regions, query) : null;
-    const shown = matches ?? nearbySelection(manifest.regions, statuses, centreOf(map));
+    const matches = query.trim() ? searchRegions(offered, query) : null;
+    const shown = matches ?? nearbySelection(offered, statuses, centreOf(map));
 
     // The total is part of the key because it is part of the hint: two queries can select
     // the same first 40 rows out of different numbers of matches.
@@ -317,7 +347,12 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
     if (key === drawn) return;
     drawn = key;
 
-    hint.textContent = describe(shown.length, matches?.total ?? null);
+    // Searched for by name, and already on the phone: shown where it is, not "no match".
+    const onlyHeld = matches?.total === 0 && searchRegions(held, query).total > 0;
+    if (onlyHeld) openHeld();
+    hint.textContent = onlyHeld
+      ? 'Already on this phone, under Downloaded.'
+      : describe(shown.length, matches?.total ?? null);
     list.replaceChildren(
       ...shown.map((region) => renderRegionRow(region, statuses.get(region.id) ?? ABSENT, deps)),
     );
@@ -370,26 +405,26 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
 }
 
 /**
- * What to show before anything is typed: everything already on the device, or on its way
- * there, then the regions covering where the map is pointed.
+ * What to show before anything is typed: any download under way or interrupted, then the
+ * regions covering where the map is pointed, {@link NEARBY_COUNT} in all. `regions` holds
+ * none already on the phone: those are under Downloaded.
  *
- * A downloaded region belongs at the top wherever it is in the world — it is the one row
- * whose button does something destructive, and hunting for it through a search box to
- * free up space would be absurd. A downloading one likewise: its row holds the Cancel.
+ * A download under way is kept however far away it is: its row holds the Cancel, and an
+ * interrupted one its Resume. Those are never cut to make the count.
  */
 function nearbySelection(
   regions: Region[],
   statuses: Map<string, RegionDiskState>,
   centre: [number, number] | null,
 ): Region[] {
-  const held = regions.filter(
-    (region) =>
-      (statuses.get(region.id)?.state ?? 'absent') !== 'absent' || running.has(region.id),
+  const begun = regions.filter(
+    (region) => statuses.get(region.id)?.state === 'partial' || running.has(region.id),
   );
-  const heldIds = new Set(held.map((region) => region.id));
-  const rest = regions.filter((region) => !heldIds.has(region.id));
+  const begunIds = new Set(begun.map((region) => region.id));
+  const rest = regions.filter((region) => !begunIds.has(region.id));
+  const room = Math.max(0, NEARBY_COUNT - begun.length);
 
-  if (centre === null) return [...held, ...rest.slice(0, NEARBY_COUNT)];
+  if (centre === null) return [...begun, ...rest.slice(0, room)];
 
   const near = rest
     .map((region) => ({ region, distance: distanceTo(region.bbox, centre) }))
@@ -397,10 +432,96 @@ function nearbySelection(
     // break them on size: the smaller region is the cheaper download and the more
     // specific answer to "what covers this valley".
     .sort((a, b) => a.distance - b.distance || bboxArea(a.region.bbox) - bboxArea(b.region.bbox))
-    .slice(0, NEARBY_COUNT)
+    .slice(0, room)
     .map((scored) => scored.region);
 
-  return [...held, ...near];
+  return [...begun, ...near];
+}
+
+/**
+ * On the phone: every file there, or every file of an earlier catalogue with a newer one
+ * to fetch. An interrupted download is not — it is still being got, and its Resume stays
+ * in the list of offers.
+ */
+function isHeld(disk: RegionDiskState | undefined): boolean {
+  return disk?.state === 'downloaded' || disk?.state === 'update';
+}
+
+/**
+ * The Downloaded fold: its head, which says how many and offers Update all, and the rows.
+ *
+ * Its own toggle button rather than a <details>: a button inside a <summary> toggles the
+ * fold as well as doing its own job. Returns what opens the fold.
+ */
+function drawHeld(
+  container: HTMLElement,
+  held: Region[],
+  statuses: Map<string, RegionDiskState>,
+  deps: RegionsUiDeps,
+): () => void {
+  const section = container.querySelector<HTMLElement>('.regions-held')!;
+  if (held.length === 0) return () => {};
+  section.hidden = false;
+
+  const toggle = section.querySelector<HTMLButtonElement>('.regions-held-toggle')!;
+  const list = section.querySelector<HTMLUListElement>('.regions-held-list')!;
+  section.querySelector('.regions-held-count')!.textContent = String(held.length);
+
+  const showFold = (): void => {
+    toggle.setAttribute('aria-expanded', String(heldOpen));
+    list.hidden = !heldOpen;
+  };
+  toggle.addEventListener('click', () => {
+    heldOpen = !heldOpen;
+    showFold();
+  });
+  showFold();
+
+  list.replaceChildren(
+    ...held.map((region) => renderRegionRow(region, statuses.get(region.id) ?? ABSENT, deps)),
+  );
+
+  const outdated = held.filter((region) => statuses.get(region.id)?.state === 'update');
+  const updateAll = section.querySelector<HTMLButtonElement>('.regions-update-all')!;
+  if (updatingAll) {
+    updateAll.textContent = 'Updating…';
+    updateAll.disabled = true;
+  } else if (outdated.length === 0) {
+    updateAll.textContent = 'Up to date';
+    updateAll.disabled = true;
+  } else {
+    // What it will fetch, not what the regions weigh: an update is the new files only.
+    const bytes = outdated.reduce((sum, region) => sum + (statuses.get(region.id)?.missingBytes ?? 0), 0);
+    updateAll.textContent = `Update all · ${formatBytes(bytes)}`;
+    updateAll.addEventListener('click', () => {
+      heldOpen = true;
+      void updateRegions(outdated, deps);
+    });
+  }
+
+  return () => {
+    heldOpen = true;
+    showFold();
+  };
+}
+
+/**
+ * Update each region in turn — one at a time, since side by side they only share the same
+ * connection. Stops at the first that does not finish: one cancelled means stop, and one
+ * that failed will most likely fail the rest the same way.
+ */
+async function updateRegions(regions: Region[], deps: RegionsUiDeps): Promise<void> {
+  if (updatingAll) return;
+  updatingAll = true;
+  refreshSheet();
+  try {
+    for (const region of regions) {
+      if ((await startDownload(region, deps)) !== 'done') break;
+    }
+  } finally {
+    updatingAll = false;
+    refreshSheet();
+  }
 }
 
 interface SearchResult extends Array<Region> {
@@ -752,11 +873,14 @@ async function mayDownload(region: Region, deps: RegionsUiDeps): Promise<boolean
   return true;
 }
 
-async function startDownload(region: Region, deps: RegionsUiDeps): Promise<void> {
-  if (starting.has(region.id) || running.has(region.id)) return;
+/** Whether the region's files all arrived: `stopped` for refused, cancelled or failed. */
+type DownloadOutcome = 'done' | 'stopped';
+
+async function startDownload(region: Region, deps: RegionsUiDeps): Promise<DownloadOutcome> {
+  if (starting.has(region.id) || running.has(region.id)) return 'stopped';
   starting.add(region.id);
   try {
-    if (!(await mayDownload(region, deps))) return;
+    if (!(await mayDownload(region, deps))) return 'stopped';
   } finally {
     starting.delete(region.id);
   }
@@ -789,6 +913,10 @@ async function startDownload(region: Region, deps: RegionsUiDeps): Promise<void>
         'error',
       );
     }
+    // It leaves the list of offers for the Downloaded fold: open, so it is seen to land
+    // there rather than seeming to vanish.
+    heldOpen = true;
+    return 'done';
   } catch (err) {
     if (err instanceof DownloadCancelled) {
       // Partial data is kept deliberately, so Resume picks up where this left off.
@@ -812,6 +940,7 @@ async function startDownload(region: Region, deps: RegionsUiDeps): Promise<void>
     } else {
       deps.onStatus(`Download failed: ${(err as Error).message}`, 'error');
     }
+    return 'stopped';
   } finally {
     running.delete(region.id);
     deps.onRegionsChanged?.();

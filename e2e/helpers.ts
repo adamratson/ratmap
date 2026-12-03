@@ -143,7 +143,7 @@ export async function clearConditions(page: Page): Promise<void> {
 /** Open the offline-regions sheet and wait for the catalogue to load. */
 export async function openRegionsSheet(page: Page): Promise<void> {
   await openChip(page, 'Maps');
-  await page.locator('.regions-list .region-row').first().waitFor({ state: 'visible' });
+  await page.locator('.regions-list .region-row:visible').first().waitFor();
 }
 
 /**
@@ -182,7 +182,7 @@ export async function focusTestRegionRow(page: Page): Promise<void> {
   const search = regionSearch(page);
   if (await search.isVisible()) {
     await search.fill(TEST_REGION);
-    await page.locator('.regions-list .region-row').first().waitFor({ state: 'visible' });
+    await page.locator('.regions-list .region-row:visible').first().waitFor();
   }
 }
 

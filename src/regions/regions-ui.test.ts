@@ -273,14 +273,23 @@ describe('a catalogue that covers the globe', () => {
     expect(names(container)[0]).toBe('Scotland');
   });
 
-  it('keeps a downloaded region to hand however far away it is', async () => {
+  it('keeps a downloaded region to hand however far away it is, under Downloaded', async () => {
     // Its button deletes; making someone search for that is worse than a long list.
     regionStatusesMock.mockResolvedValue(
       new Map([['polynesie', { state: 'downloaded', present: [{}], missingBytes: 0 }]]),
     );
     const container = await openSheet(centredOn(-4.5, 56.8));
 
-    expect(names(container)[0]).toBe('Polynésie française');
+    const held = [...container.querySelectorAll('.regions-held .region-name')].map((el) => el.textContent);
+    expect(held).toEqual(['Polynésie française']);
+  });
+
+  it('offers four regions not yet on the phone, nearest first', async () => {
+    const container = await openSheet(centredOn(-4.5, 56.8));
+    const offered = [...container.querySelectorAll('.regions-offered .region-name')].map((el) => el.textContent);
+
+    expect(offered).toHaveLength(4);
+    expect(offered[0]).toBe('Scotland');
   });
 
   it('follows the map, because the nearby list is about where you are looking', async () => {
@@ -923,5 +932,182 @@ describe('restoring downloaded regions at startup', () => {
 
     expect(restored.map((r) => r.id)).toEqual(['second']);
     expect(onFailure).toHaveBeenCalledWith(LOCHABER, expect.objectContaining({ message: 'Layer with id already exists' }));
+  });
+});
+
+describe('the Downloaded fold', () => {
+  // A fresh module for each test: whether the fold is open is kept across drawings of the
+  // sheet, and so across tests.
+  let render: typeof renderRegionsSheet;
+  let download: ReturnType<typeof vi.fn>;
+  let Cancelled: new () => Error;
+
+  const region = (id: string, name: string, bbox: Region['bbox']): Region =>
+    ({
+      id,
+      name,
+      bbox,
+      totalBytes: 10_000_000,
+      artifacts: [{ kind: 'basemap', filename: `${id}-basemap.pmtiles`, bytes: 10_000_000 }],
+    }) as unknown as Region;
+
+  const ARRAN = region('arran', 'Arran', [-5.4, 55.4, -5.0, 55.8]);
+  const SKYE = region('skye', 'Skye', [-6.8, 57, -5.6, 57.7]);
+  const CATALOGUE = [
+    ARRAN,
+    SKYE,
+    ...Array.from({ length: 8 }, (_, i) => region(`near-${i}`, `Near ${i}`, [-5 + i * 0.1, 56, -4.9 + i * 0.1, 56.1])),
+  ];
+
+  const downloaded = { state: 'downloaded' as const, present: [{}], missingBytes: 0 };
+  const outdated = (bytes: number) => ({ state: 'update' as const, present: [{}], missingBytes: bytes });
+
+  async function open(statuses: Array<[string, unknown]>, onStatus = vi.fn()) {
+    regionStatusesMock.mockResolvedValue(new Map(statuses));
+    const container = document.createElement('div');
+    document.body.append(container);
+    await render({
+      map: { getCenter: () => ({ lng: -5, lat: 56 }) } as unknown as MLMap,
+      registry: {} as never,
+      theme: () => 'light',
+      container,
+      onStatus,
+    });
+    return container;
+  }
+
+  const toggle = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('.regions-held-toggle')!;
+  const heldList = (c: HTMLElement) => c.querySelector<HTMLElement>('.regions-held-list')!;
+  const updateAll = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('.regions-update-all')!;
+  const offered = (c: HTMLElement) =>
+    [...c.querySelectorAll('.regions-offered .region-name')].map((el) => el.textContent);
+
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ renderRegionsSheet: render } = await import('./regions-ui'));
+    const downloader = await import('./downloader');
+    download = vi.mocked(downloader.downloadRegion) as unknown as ReturnType<typeof vi.fn>;
+    Cancelled = downloader.DownloadCancelled as unknown as new () => Error;
+    findOrphansMock.mockResolvedValue([]);
+    fetchManifestMock.mockResolvedValue({ regions: CATALOGUE });
+    readStorageMock.mockResolvedValue({ persisted: true, availableBytes: 1e12 });
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    document.body.innerHTML = '';
+    vi.clearAllMocks();
+  });
+
+  it('is not there when nothing is downloaded', async () => {
+    const container = await open([]);
+    expect(container.querySelector<HTMLElement>('.regions-held')!.hidden).toBe(true);
+    expect(offered(container)).toHaveLength(4);
+  });
+
+  it('holds what is on the phone, folded, and out of the four offered', async () => {
+    const container = await open([
+      ['arran', downloaded],
+      ['near-0', downloaded],
+    ]);
+
+    expect(toggle(container).textContent).toMatch(/Downloaded\s*2/);
+    expect(toggle(container).getAttribute('aria-expanded')).toBe('false');
+    expect(heldList(container).hidden).toBe(true);
+    expect(offered(container)).toHaveLength(4);
+    expect(offered(container)).not.toContain('Arran');
+    expect(offered(container)).not.toContain('Near 0');
+
+    toggle(container).click();
+    expect(heldList(container).hidden).toBe(false);
+    expect([...heldList(container).querySelectorAll('.region-name')].map((el) => el.textContent)).toEqual([
+      'Arran',
+      'Near 0',
+    ]);
+  });
+
+  it('stays open when the sheet is drawn again', async () => {
+    toggle(await open([['arran', downloaded]])).click();
+    document.body.innerHTML = '';
+    expect(heldList(await open([['arran', downloaded]])).hidden).toBe(false);
+  });
+
+  it('keeps an interrupted download among the offers, where its Resume is', async () => {
+    const container = await open([['skye', { state: 'partial', present: [], missingBytes: 1 }]]);
+    expect(container.querySelector<HTMLElement>('.regions-held')!.hidden).toBe(true);
+    expect(offered(container)[0]).toBe('Skye');
+    expect(offered(container)).toHaveLength(4);
+  });
+
+  it('opens to show a region searched for that is already on the phone', async () => {
+    const container = await open([['arran', downloaded]]);
+    const search = container.querySelector<HTMLInputElement>('.regions-search')!;
+    search.value = 'arran';
+    search.dispatchEvent(new Event('input'));
+
+    expect(heldList(container).hidden).toBe(false);
+    expect(container.querySelector('.regions-hint')!.textContent).toBe('Already on this phone, under Downloaded.');
+  });
+
+  it('says it is up to date when nothing has a newer version', async () => {
+    const container = await open([['arran', downloaded]]);
+    expect(updateAll(container).textContent).toBe('Up to date');
+    expect(updateAll(container).disabled).toBe(true);
+  });
+
+  it('updates every region with a newer version, one at a time, quoting what it will fetch', async () => {
+    const started: string[] = [];
+    const finish: Array<() => void> = [];
+    download.mockImplementation(
+      (r: Region) =>
+        new Promise<void>((resolve) => {
+          started.push(r.id);
+          finish.push(resolve);
+        }),
+    );
+    const container = await open([
+      ['arran', outdated(1_500_000)],
+      ['skye', outdated(2_500_000)],
+      ['near-0', downloaded],
+    ]);
+
+    expect(updateAll(container).textContent).toBe('Update all · 4.0 MB');
+    updateAll(container).click();
+
+    await vi.waitFor(() => expect(started).toEqual(['arran']));
+    // Not side by side: the second waits for the first.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toEqual(['arran']);
+    expect(document.querySelector('.regions-update-all')!.textContent).toBe('Updating…');
+    expect(document.querySelector<HTMLElement>('.regions-held-list')!.hidden).toBe(false);
+
+    finish[0]();
+    await vi.waitFor(() => expect(started).toEqual(['arran', 'skye']));
+    finish[1]();
+    await vi.waitFor(() => expect(document.querySelector('.regions-update-all')!.textContent).not.toBe('Updating…'));
+  });
+
+  it('stops when one is cancelled', async () => {
+    const started: string[] = [];
+    download.mockImplementation(
+      (r: Region, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          started.push(r.id);
+          options.signal.addEventListener('abort', () => reject(new Cancelled()));
+        }),
+    );
+    const container = await open([
+      ['arran', outdated(1_500_000)],
+      ['skye', outdated(2_500_000)],
+    ]);
+    updateAll(container).click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('.regions-held .region-action')!.textContent).toBe('Cancel'),
+    );
+
+    document.querySelector<HTMLButtonElement>('.regions-held .region-action')!.click();
+
+    await vi.waitFor(() => expect(document.querySelector('.regions-update-all')!.textContent).toMatch(/^Update all/));
+    expect(started).toEqual(['arran']);
   });
 });

@@ -168,7 +168,8 @@ describe('placing waypoints', () => {
     planner.handleMapClick(click(SUMMIT));
 
     expect(last()).toMatchObject({ waypointCount: 2, pendingLegs: 1 });
-    expect(fakes.markers.filter((m) => !m.removed)).toHaveLength(2);
+    const pins = fakes.markers.filter((m) => !m.removed && m.options.element.classList.contains('route-waypoint'));
+    expect(pins).toHaveLength(2);
   });
 
   it('fills the leg in once the router answers', async () => {
@@ -212,6 +213,24 @@ describe('placing waypoints', () => {
 
     const order = planner.getDraft().getWaypoints().map((w) => [w.lng, w.lat]);
     expect(order).toEqual([ACHINTEE, CIC_HUT, SUMMIT]);
+  });
+
+  it('counts a finger landing beside the line as on it, wider than a mouse', () => {
+    planner.activate();
+    planner.handleMapClick(click(ACHINTEE));
+    planner.handleMapClick(click(SUMMIT));
+
+    const reach = (pointerType: string): number => {
+      const event = click(CIC_HUT);
+      (event.originalEvent as unknown as { pointerType: string }).pointerType = pointerType;
+      planner.handleMapClick(event);
+      const [box] = map.queryRenderedFeatures.mock.calls.at(-1) as unknown as [[[number, number], [number, number]]];
+      return box[1][0] - box[0][0];
+    };
+
+    // A box round the tap, not its one pixel: the line is a few px wide, a fingertip ~40.
+    expect(reach('touch')).toBeGreaterThanOrEqual(40);
+    expect(reach('mouse')).toBeLessThan(reach('touch'));
   });
 
   it('removes a waypoint on right-click, and undoes that', () => {

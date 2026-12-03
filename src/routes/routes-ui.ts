@@ -170,7 +170,7 @@ function planSection(
       el(
         'p',
         'route-hint',
-        'Tap the map to add waypoints. Tap the line to insert one, drag to move, press and hold to remove.',
+        'Tap the map to add waypoints. Tap the line to add one between two, drag a waypoint to move it, press and hold to remove it.',
       ),
     );
   }

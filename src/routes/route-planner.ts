@@ -1,7 +1,13 @@
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap, MapMouseEvent } from 'maplibre-gl';
 import type { LngLat } from './geo';
-import { boundsOf, distanceMetres, formatDistance, nearestPointOnPath, pathLengthMetres } from './geo';
+import {
+  boundsOf,
+  distanceMetres,
+  formatDistance,
+  nearestPointOnPath,
+  pathLengthMetres,
+} from './geo';
 import { OfflineRouter, type ComputedLeg } from './router';
 import { RouteDraft, type LegSlot, type Waypoint } from './route-model';
 import {
@@ -196,6 +202,24 @@ export interface DraftSnapshot {
  * still registers.
  */
 const CLICK_SUPPRESSION_MS = 400;
+
+/**
+ * How near the drawn route, in CSS px, a tap counts as on it — and inserts a waypoint into
+ * it, between the two it joins, rather than adding one at the end. The line is 3–7 px wide.
+ *
+ * A finger needs far more than a mouse: a fingertip covers ~40 px, and where it lands is
+ * not where its owner sees it land. At the line's own width, a tap meant to put a point
+ * between two others on a phone almost always extended the route instead (2026-12-03).
+ */
+const LINE_TAP_TOLERANCE_PX = { mouse: 8, touch: 24 } as const;
+
+/** Whether a tap came from a finger: from the event where it says, else from the device. */
+function isTouchTap(event: MapMouseEvent): boolean {
+  const pointerType = (event.originalEvent as Partial<PointerEvent>).pointerType;
+  if (pointerType) return pointerType !== 'mouse';
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
 
 /**
  * How far a GPS fix can be from the route and still be shown as "here" on the elevation
@@ -485,8 +509,14 @@ export class RoutePlanner {
       ...this.describePoint?.(event),
       ...(this.snapToPath ? {} : { freehand: true }),
     };
+    const { x, y } = event.point;
+    const reach = LINE_TAP_TOLERANCE_PX[isTouchTap(event) ? 'touch' : 'mouse'];
+    const near: [[number, number], [number, number]] = [
+      [x - reach, y - reach],
+      [x + reach, y + reach],
+    ];
     const onRoute = this.map
-      .queryRenderedFeatures(event.point, {
+      .queryRenderedFeatures(near, {
         layers: [ROUTE_LINE_LAYER_ID, ROUTE_CASING_LAYER_ID].filter((id) =>
           Boolean(this.map.getLayer(id)),
         ),

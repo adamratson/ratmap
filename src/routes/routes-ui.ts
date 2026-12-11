@@ -1,5 +1,6 @@
 import { formatDistance, type LngLat } from './geo';
-import { formatWalkingTime, naismithSeconds } from './naismith';
+import { formatTravelTime } from './naismith';
+import { ACTIVITIES, activityInfo, parseActivity, travelSeconds } from './activity';
 import { formatElevationChange } from './profile';
 import { renderProfileChart } from './profile-chart';
 import { parseRouteFile, toGeoJson, toGpx, type ImportedRoute } from './gpx';
@@ -95,7 +96,7 @@ export function renderRouteStrip(summary: RouteSummary, strip: HTMLElement): voi
   if (summary.profile) {
     parts.push(
       `↑ ${formatElevationChange(summary.profile.ascentM)}`,
-      formatWalkingTime(naismithSeconds(summary.distanceM, summary.profile.ascentM)),
+      formatTravelTime(travelSeconds(summary.activity, summary.distanceM, summary.profile.ascentM)),
     );
   }
   const figures = el('span', 'route-strip-figures', parts.join(' · '));
@@ -183,6 +184,9 @@ function planSection(
   const missingMap = missingMapBlock(summary, planner, deps);
   if (missingMap) section.append(missingMap);
 
+  // Above the figures it changes: the time below is worked out for this, and a change to or
+  // from cycling routes the line again.
+  section.append(activityPicker(summary, planner));
   section.append(statsRow(summary));
 
 
@@ -505,6 +509,46 @@ function snapToggle(summary: RouteSummary, planner: RoutePlanner): HTMLElement {
   return row;
 }
 
+/**
+ * Walk, run or cycle: the same joined radio control as the theme setting, since it is one
+ * of three and always set. The time below follows it, and so does the line, when the
+ * change is to or from cycling.
+ */
+function activityPicker(summary: RouteSummary, planner: RoutePlanner): HTMLElement {
+  const block = el('div', 'route-activity');
+  const group = el('div', 'segmented');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-label', 'Route for');
+  for (const activity of ACTIVITIES) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'route-activity';
+    input.value = activity;
+    input.checked = summary.activity === activity;
+    input.dataset.focusKey = `activity-${activity}`;
+    input.addEventListener('change', () => {
+      if (input.checked) planner.setActivity(activity);
+    });
+    label.append(input, el('span', '', activityInfo(activity).label));
+    group.append(label);
+  }
+  block.append(group);
+
+  // What a rider most needs to know and the map cannot say. Same honesty as the SAC
+  // coverage line: a route drawn along a footpath looks exactly like one along a bridleway.
+  if (summary.activity === 'cycling') {
+    block.append(
+      el(
+        'p',
+        'route-note',
+        'Prefers roads, tracks and bridleways, but the map can’t tell where cycling is allowed. Check paths before you ride them.',
+      ),
+    );
+  }
+  return block;
+}
+
 function statsRow(summary: RouteSummary): HTMLElement {
   const stats = el('dl', 'route-stats');
 
@@ -521,12 +565,14 @@ function statsRow(summary: RouteSummary): HTMLElement {
     );
 
     // Only with a profile: Naismith without the climb term is just distance over 5 km/h,
-    // which on a hill route is badly optimistic and looks exactly like the real thing.
+    // which on a hill route is badly optimistic and looks exactly like the real thing. The
+    // same goes for the run and ride times, which are Naismith at a different flat speed.
+    const info = activityInfo(summary.activity);
     const time = stat(
-      'Naismith',
-      formatWalkingTime(naismithSeconds(summary.distanceM, summary.profile.ascentM)),
+      info.timeLabel,
+      formatTravelTime(travelSeconds(summary.activity, summary.distanceM, summary.profile.ascentM)),
     );
-    time.title = '5 km/h plus an hour per 600 m climbed. No stops, weather or rough ground.';
+    time.title = info.timeNote;
     stats.append(time);
   }
 
@@ -801,6 +847,7 @@ async function persist(
   const saved = await saveRoute({
     ...(planner.getLoadedRouteId() ? { id: planner.getLoadedRouteId()! } : {}),
     name,
+    activity: draft.activity,
     // C10: the complete coordinate array, not a reference to anything that would have to
     // be recomputed to render it.
     coords: draft.coordinates(),
@@ -820,6 +867,7 @@ async function persist(
     coords: saved.coords,
     waypoints: saved.waypoints,
     legs: saved.legs,
+    activity: parseActivity(saved.activity),
   });
   void deps;
   return saved;
@@ -880,10 +928,13 @@ function routeRow(route: SavedRoute, deps: RoutesUiDeps): HTMLLIElement {
 
   open.append(el('span', 'route-name', route.name));
 
-  const parts = [formatDistance(route.distanceM)];
+  // Which estimate the time is: a run or a ride says so, a walk is the default it always was.
+  const activity = parseActivity(route.activity);
+  const parts = activity === 'walking' ? [] : [activityInfo(activity).label];
+  parts.push(formatDistance(route.distanceM));
   if (route.ascentM !== null) {
     parts.push(`↑ ${formatElevationChange(route.ascentM)}`);
-    parts.push(`~${formatWalkingTime(naismithSeconds(route.distanceM, route.ascentM))}`);
+    parts.push(`~${formatTravelTime(travelSeconds(activity, route.distanceM, route.ascentM))}`);
   }
   if (route.hasStraightLegs) parts.push('has straight sections');
   open.append(el('span', 'route-meta', parts.join(' · ')));
@@ -895,6 +946,7 @@ function routeRow(route: SavedRoute, deps: RoutesUiDeps): HTMLLIElement {
       coords: route.coords,
       waypoints: route.waypoints,
       legs: route.legs,
+      activity: parseActivity(route.activity),
     });
     planner.activate();
     deps.onPlanStarted();

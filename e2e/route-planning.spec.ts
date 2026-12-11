@@ -186,6 +186,43 @@ test.describe('route planning', () => {
     await expect(page.locator('svg.profile-chart')).toBeVisible();
   });
 
+  test('times the route for a walk, a run or a ride, and routes a ride by bike', async ({ page }) => {
+    await openRegionsSheet(page);
+    await downloadTestRegion(page);
+    await clearConditions(page);
+
+    await showArea(page, TEST_AREA);
+    await startNewRoute(page);
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, ...RIDGE);
+    await expect
+      .poll(async () => (await plannerState(page)).ascentM, { timeout: 45_000 })
+      .toBeGreaterThan(400);
+
+    const stats = page.locator('.route-stats');
+    const minutes = async (label: string): Promise<number> => {
+      const text = (await stats.locator('.route-stat', { hasText: label }).locator('dd').textContent()) ?? '';
+      const hours = /(\d+) hr/.exec(text)?.[1] ?? '0';
+      const mins = /(\d+) min/.exec(text)?.[1] ?? '0';
+      return Number(hours) * 60 + Number(mins);
+    };
+
+    const walk = await minutes('Naismith');
+    await page.locator('.route-activity label', { hasText: 'Run' }).click();
+    await expect(stats).toContainText(/Run time\s*\d+ (hr|min)/);
+    await expect(stats).not.toContainText('Naismith');
+    // The same climb allowance at twice the flat speed: half the walk, to the rounding.
+    expect(Math.abs((await minutes('Run time')) - walk / 2)).toBeLessThanOrEqual(5);
+
+    await page.locator('.route-activity label', { hasText: 'Cycle' }).click();
+    await expect(stats).toContainText(/Ride time\s*\d+ (hr|min)/);
+    await expect(page.locator('.route-activity .route-note')).toContainText('can’t tell where cycling is allowed');
+    // Routed again for a bike, along the paths still — not given up as a straight line.
+    await expect
+      .poll(async () => (await plannerState(page)).legKinds, { timeout: 45_000 })
+      .toEqual(['snapped']);
+  });
+
   test('measures a route opened before the downloaded regions are restored', async ({ page }) => {
     // At startup the regions on disk are read back a moment after the map can take a route.
     // A route opened in that moment was measured against no region at all — "Elevation

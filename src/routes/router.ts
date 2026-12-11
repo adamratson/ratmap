@@ -1,8 +1,8 @@
 import type { PMTiles } from 'pmtiles';
 import { boundsOf, distanceMetres, pathLengthMetres, type Bbox, type LngLat } from './geo';
-import { PathGraph, type RouteLeg } from './path-graph';
+import { PathGraph, type Costing, type RouteLeg } from './path-graph';
 import { decodePathLines, globalToLngLat, tilesForBbox, type PathLine, type TileCoord } from './path-tiles';
-import { admitRestricted, decodeAccessLines } from './walkable-access';
+import { ACCESS_SOURCE_LAYER, admitRestricted, decodeAccessLines, openToBikes } from './walkable-access';
 import type { Region } from '../regions/manifest';
 import type { TileSourceRegistry } from '../map/tile-source-registry';
 
@@ -70,10 +70,20 @@ export interface ComputedLeg {
    * line across country exactly like a leg that failed to route, and is drawn as one.
    */
   freehand?: true;
+  /**
+   * The network weighting this leg was routed with, on any leg the router was asked to
+   * route — snapped, or fallen back to straight. Absent on a freehand leg and on geometry
+   * that came from a file: those are not the router's to route again when the activity
+   * changes. Legs saved before cycling existed were all `foot`; route-planner says so
+   * when it opens them.
+   */
+  costing?: Costing;
 }
 
 export interface RouteRequest {
   signal?: AbortSignal;
+  /** Network weighting. Default `foot`. */
+  costing?: Costing;
   /** False to draw the leg as a straight line without consulting the network. Default true. */
   snap?: boolean;
 }
@@ -119,12 +129,14 @@ export class OfflineRouter {
    * to, or offline editing becomes impossible. The only rejection is cancellation.
    */
   async computeLeg(from: LngLat, to: LngLat, request: RouteRequest = {}): Promise<ComputedLeg> {
+    const costing = request.costing ?? 'foot';
     const straight = (reason: string): ComputedLeg => ({
       coords: [from, to],
       distanceM: distanceMetres(from, to),
       kind: 'straight',
       wayNames: [],
       reason,
+      costing,
     });
 
     if (request.snap === false) {
@@ -153,8 +165,8 @@ export class OfflineRouter {
       return straight('This leg is too long to route.');
     }
 
-    const graph = await this.buildGraph(archive, region, tiles, request.signal);
-    const leg = graph.routeBetween(from, to, { maxSnapM: MAX_SNAP_M });
+    const graph = await this.buildGraph(archive, region, tiles, costing, request.signal);
+    const leg = graph.routeBetween(from, to, { maxSnapM: MAX_SNAP_M, costing });
 
     if (!leg) {
       return straight('No connected path between these points in the downloaded map.');
@@ -168,6 +180,7 @@ export class OfflineRouter {
       distanceM: pathLengthMetres(withEndpoints(from, to, leg)),
       kind: 'snapped',
       wayNames: leg.wayNames,
+      costing,
     };
   }
 
@@ -217,6 +230,7 @@ export class OfflineRouter {
     archive: PMTiles,
     region: Region,
     tiles: TileCoord[],
+    costing: Costing,
     signal?: AbortSignal,
   ): Promise<PathGraph> {
     const basemap = region.artifacts.find((artifact) => artifact.kind === 'basemap')!;
@@ -229,10 +243,13 @@ export class OfflineRouter {
       // instead of finishing a few hundred tile decodes nobody is waiting for.
       if (signal?.aborted) throw new DOMException('Route cancelled', 'AbortError');
 
-      const source = access ? `${basemap.filename}+${access.filename}` : basemap.filename;
+      // The costing is in the key only with an access artifact: that is the one thing it
+      // changes about a tile's lines (a bike is let onto fewer restricted ways).
+      const source = access ? `${basemap.filename}+${access.filename}:${costing}` : basemap.filename;
       const key = `${source}/${tile.z}/${tile.x}/${tile.y}`;
       const lines =
-        this.tileCache.get(key) ?? (await this.readTile(archive, key, tile, signal, access?.archive));
+        this.tileCache.get(key) ??
+        (await this.readTile(archive, key, tile, costing, signal, access?.archive));
       for (const line of lines) graph.addLine(line);
     }
 
@@ -253,6 +270,7 @@ export class OfflineRouter {
     archive: PMTiles,
     key: string,
     tile: TileCoord,
+    costing: Costing,
     signal?: AbortSignal,
     access?: PMTiles,
   ): Promise<PathLine[]> {
@@ -261,7 +279,7 @@ export class OfflineRouter {
       const response = await archive.getZxy(tile.z, tile.x, tile.y, signal);
       lines = response ? decodePathLines(response.data, tile, { keepRestricted: !!access }).lines : [];
       if (access && lines.some((line) => line.restricted)) {
-        lines = await this.admitWalkable(lines, access, tile, signal);
+        lines = await this.admitOpen(lines, access, tile, costing, signal);
       }
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') throw err;
@@ -280,20 +298,29 @@ export class OfflineRouter {
   }
 
   /**
-   * Replace each restricted line with the stretches of it the access tile opens on foot,
-   * and drop the rest.
+   * Replace each restricted line with the stretches of it the access tile opens — on foot,
+   * or for a bike only where it is a right of way that carries one (see openToBikes) — and
+   * drop the rest.
    *
    * A failed access read throws like a failed basemap read, so `readTile` does not cache
    * the tile with its restricted ways missing, and asks again next time.
    */
-  private async admitWalkable(
+  private async admitOpen(
     lines: PathLine[],
     access: PMTiles,
     tile: TileCoord,
+    costing: Costing,
     signal?: AbortSignal,
   ): Promise<PathLine[]> {
     const response = await access.getZxy(tile.z, tile.x, tile.y, signal);
-    const open = response ? decodeAccessLines(response.data, tile) : [];
+    const open = response
+      ? decodeAccessLines(
+          response.data,
+          tile,
+          ACCESS_SOURCE_LAYER,
+          costing === 'bicycle' ? openToBikes : undefined,
+        )
+      : [];
     const world = 4096 * 2 ** tile.z;
     const lat = globalToLngLat((tile.x + 0.5) * 4096, (tile.y + 0.5) * 4096, world)[1];
     return lines.flatMap((line) => (line.restricted ? admitRestricted(line, open, world, lat) : [line]));

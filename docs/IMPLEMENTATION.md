@@ -7,8 +7,8 @@ Each one exists because the obvious approach fails, usually silently.
 pointing at it. (Original copy: `plans/harmonic-booping-sprout.md`.)
 
 **Product:** offline-first OpenStreetMap mountain map, delivered as an installable PWA for
-iOS and Android. Map viewer → offline region download → hiking route planner with GPX. Not
-turn-by-turn navigation, not background track recording (see §7).
+iOS and Android. Map viewer → offline region download → hiking, running and cycling route
+planner with GPX. Not turn-by-turn navigation, not background track recording (see §7).
 
 **Why PWA over native:** MapLibre GL JS is the reference implementation and ahead of
 Native; PMTiles in a browser is the format's native habitat; `queryTerrainElevation`
@@ -593,8 +593,20 @@ kind_detail=path`, with its name.
 - **`src/routes/path-graph.ts`** — every vertex is a node (a junction in tile geometry
   *is* a shared vertex, so contracting them would have to reconstruct what it discarded),
   with a sub-metre merge tolerance for the seam case, and Dijkstra over cost multipliers
-  per `kind`/`kind_detail`, replacing what Valhalla's `pedestrian` costing was for. Walking
-  is the only mode — a `cycling` table existed briefly and was removed (2026-08-25).
+  per `kind`/`kind_detail`, replacing what Valhalla's `pedestrian` costing was for. Two
+  weightings: `foot` and `bicycle`. (A `cycling` table existed briefly and was removed
+  2026-08-25; brought back 2026-12-11 with running, below.)
+- **Walk, run or cycle (`src/routes/activity.ts`), 2026-12-11.** A route records which.
+  Walking and running route on foot; cycling on the `bicycle` table, and onto a restricted
+  way only where the access artifact's `designation` is a bridleway, byway or Scottish core
+  path (`openToBikes` in walkable-access.ts) — `foot` and public footpaths say nothing for
+  a bike. The basemap has no `bicycle` tag, so a bike route can still use a footpath; the
+  panel says so. Changing to or from cycling routes again every leg the router drew (each
+  leg records its `costing`), never a file's geometry or a freehand leg. The time is
+  Naismith's distance–climb equivalence (100 m up = 833 m along) at the activity's flat
+  speed: 5 km/h walking (Naismith itself), 10 km/h running, 15 km/h cycling. Scarf found
+  the same ratio held for fell-running records and for cycling on mountain roads; the
+  speeds are planning defaults of the same standing as Naismith's 5 km/h.
 - **`src/routes/router.ts`** — keeps the interface the Valhalla client was going to have:
   async, cancellable by `AbortSignal`, and free to fail. C11 is the reason it never
   rejects for a routing failure — an unroutable leg comes back as an explicitly-marked

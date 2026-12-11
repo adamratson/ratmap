@@ -59,11 +59,34 @@ const MAX_BEARING_DELTA_DEG = 25;
 /** Longest stretch of a segment left unsampled, in metres. */
 const SAMPLE_SPACING_M = 5;
 
+/**
+ * Rights of way that carry bikes, among the `designation`s the artifact keeps.
+ *
+ * The artifact is built for walkers: a way is in it because its `foot` or its designation
+ * opens it on foot, and it keeps both tags (normalize-access). Neither `foot` nor a public
+ * footpath says anything for a bike, so a bike route takes a restricted way only where it
+ * is a bridleway or byway — a right of way on a bicycle in England and Wales (Countryside
+ * Act 1968, s.30) — or a Scottish core path, which Scotland's statutory access rights
+ * cover on a bike as on foot (Land Reform (Scotland) Act 2003).
+ */
+const CYCLE_DESIGNATIONS = new Set([
+  'public_bridleway',
+  'restricted_byway',
+  'byway_open_to_all_traffic',
+  'core_path',
+]);
+
+/** Whether an access feature opens its way to bikes, read off its kept tags. */
+export function openToBikes(properties: Record<string, unknown>): boolean {
+  return typeof properties.designation === 'string' && CYCLE_DESIGNATIONS.has(properties.designation);
+}
+
 /** Global units are always on this grid, whatever extent a tile was encoded at. */
 const TILE_EXTENT = 4096;
 
 /**
- * Decode one access tile into lines in global tile units at its own zoom.
+ * Decode one access tile into lines in global tile units at its own zoom — all of them, or
+ * those `admit` passes.
  *
  * Not clipped to the tile: the buffer overhang is real geometry from the neighbouring tile,
  * and it is what lets a basemap way right at the tile edge find its match.
@@ -72,6 +95,7 @@ export function decodeAccessLines(
   bytes: ArrayBuffer | Uint8Array,
   tile: TileCoord,
   sourceLayer = ACCESS_SOURCE_LAYER,
+  admit?: (properties: Record<string, unknown>) => boolean,
 ): number[][] {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const layer = new VectorTile(new PbfReader(data)).layers[sourceLayer];
@@ -87,6 +111,7 @@ export function decodeAccessLines(
   for (let i = 0; i < layer.length; i++) {
     const feature = layer.feature(i);
     if (feature.type !== 2) continue;
+    if (admit && !admit(feature.properties)) continue;
     for (const ring of feature.loadGeometry()) {
       const coords: number[] = [];
       for (const point of ring) coords.push(originX + point.x * scale, originY + point.y * scale);

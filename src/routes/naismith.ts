@@ -35,8 +35,11 @@ export function naismithSeconds(distanceM: number, ascentM: number): number {
 /** Precision the estimate is written to, minutes. Finer than this is false precision. */
 const ROUND_TO_MIN = 5;
 
-/** "3 hr 25 min" — rounded to five minutes, never less than five for a real route. */
-export function formatWalkingTime(seconds: number): string {
+/**
+ * "3 hr 25 min" — rounded to five minutes, never less than five for a real route. For any
+ * activity's estimate, not only Naismith's (activity.ts).
+ */
+export function formatTravelTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   if (seconds === 0) return '0 min';
 

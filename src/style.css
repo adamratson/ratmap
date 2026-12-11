@@ -2194,6 +2194,14 @@ textarea {
   color: var(--warn-text);
 }
 
+.route-activity {
+  margin-top: 0.5rem;
+}
+
+.route-activity .route-note {
+  margin-top: 0.35rem;
+}
+
 .route-stats {
   display: flex;
   flex-wrap: wrap;

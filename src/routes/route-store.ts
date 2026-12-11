@@ -1,5 +1,6 @@
 import { newId, ROUTES_STORE, tx } from '../app/db';
 import type { LngLat } from './geo';
+import type { Activity } from './activity';
 import type { LegSlot, Waypoint } from './route-model';
 
 // Saved routes, local-first (C10).
@@ -25,6 +26,11 @@ export interface SavedRoute {
   /** Null when the profile could not be computed — never 0 as a stand-in. */
   ascentM: number | null;
   descentM: number | null;
+  /**
+   * Walking, running or cycling: what it was routed for and how its time is estimated.
+   * Absent on a record saved before there was a choice, which walked.
+   */
+  activity?: Activity;
   /** True if any leg fell back to a straight line (C11). Shown, not hidden. */
   hasStraightLegs: boolean;
   /** Editing state. Optional by contract: rendering must not need it. */

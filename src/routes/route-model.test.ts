@@ -12,10 +12,14 @@ function leg(coords: LngLat[], kind: ComputedLeg['kind'] = 'snapped'): ComputedL
 }
 
 /** Fill every pending leg with a straight two-point stand-in for the router's answer. */
-function computeAll(draft: RouteDraft, kind: ComputedLeg['kind'] = 'snapped'): void {
+function computeAll(
+  draft: RouteDraft,
+  kind: ComputedLeg['kind'] = 'snapped',
+  costing: ComputedLeg['costing'] = undefined,
+): void {
   for (const index of draft.pendingLegs()) {
     const ends = draft.legEnds(index)!;
-    draft.setLeg(index, leg([ends[0], ends[1]], kind));
+    draft.setLeg(index, { ...leg([ends[0], ends[1]], kind), ...(costing ? { costing } : {}) });
   }
 }
 
@@ -363,6 +367,72 @@ describe('RouteDraft.closeLoop', () => {
     const finish = draft.closeLoop()!;
     draft.move(finish.id, C);
     expect(draft.isLoop()).toBe(false);
+  });
+});
+
+describe('RouteDraft.setActivity', () => {
+  function routed(costing: 'foot' | 'bicycle' = 'foot'): RouteDraft {
+    const draft = new RouteDraft();
+    draft.add(A);
+    draft.add(B);
+    draft.add(C);
+    computeAll(draft, 'snapped', costing);
+    return draft;
+  }
+
+  it('walks unless told otherwise', () => {
+    expect(new RouteDraft().activity).toBe('walking');
+  });
+
+  it('routes every routed leg again when the change is to or from cycling', () => {
+    const draft = routed();
+    draft.setActivity('cycling');
+    expect(draft.activity).toBe('cycling');
+    expect(draft.pendingLegs()).toEqual([0, 1]);
+  });
+
+  it('keeps the line between walking and running, which share the paths', () => {
+    const draft = routed();
+    draft.setActivity('running');
+    expect(draft.activity).toBe('running');
+    expect(draft.pendingLegs()).toEqual([]);
+  });
+
+  it('leaves geometry from a file and freehand legs as they are', () => {
+    // No costing: not the router's line, so not the router's to change.
+    const draft = new RouteDraft();
+    draft.add(A);
+    draft.add(B);
+    draft.add(C, { freehand: true });
+    draft.setLeg(0, leg([A, B]));
+    draft.setLeg(1, { ...leg([B, C], 'straight'), freehand: true });
+    draft.setActivity('cycling');
+    expect(draft.pendingLegs()).toEqual([]);
+  });
+
+  it('is an edit, undone with the legs it threw away', () => {
+    const draft = routed();
+    const before = draft.getLegs();
+    draft.setActivity('cycling');
+    expect(draft.undo()).toBe(true);
+    expect(draft.activity).toBe('walking');
+    expect(draft.getLegs()).toEqual(before);
+  });
+
+  it('does nothing when set to the activity already in use', () => {
+    const draft = routed();
+    const before = draft.getLegs();
+    draft.setActivity('walking');
+    expect(draft.getLegs()).toEqual(before);
+    draft.undo();
+    // The undo took back the last leg's routing, not a non-change of activity.
+    expect(draft.waypointCount).toBe(2);
+  });
+
+  it('survives a round trip through its state', () => {
+    const draft = routed('bicycle');
+    draft.setActivity('cycling');
+    expect(new RouteDraft(draft.toState()).activity).toBe('cycling');
   });
 });
 

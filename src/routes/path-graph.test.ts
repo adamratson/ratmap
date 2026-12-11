@@ -118,6 +118,19 @@ describe('PathGraph.route', () => {
     expect(leg.distanceM).toBeGreaterThan(distanceMetres(A, C));
   });
 
+  it('prefers the road over a footway on a bike', () => {
+    const graph = new PathGraph(WORLD);
+    const detourNorth: LngLat = [-5.0, 56.7925];
+    graph.addLine(line([A, detourNorth, C], { kind: 'path', kindDetail: 'footway' }));
+    graph.addLine(line([A, B, C], { kind: 'minor_road', kindDetail: null }));
+
+    const onFoot = graph.routeBetween(A, C)!;
+    const byBike = graph.routeBetween(A, C, { costing: 'bicycle' })!;
+    // On foot the footway's detour is cheaper than the lane; on a bike, the lane.
+    expect(onFoot.distanceM).toBeGreaterThan(distanceMetres(A, C) + 10);
+    expect(byBike.distanceM).toBeCloseTo(distanceMetres(A, B) + distanceMetres(B, C), 0);
+  });
+
   it('reports the names of the ways used', () => {
     const graph = new PathGraph(WORLD);
     graph.addLine(line([A, B], { name: 'Ben Nevis Mountain Path' }));

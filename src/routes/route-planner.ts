@@ -10,6 +10,7 @@ import {
 } from './geo';
 import { OfflineRouter, type ComputedLeg } from './router';
 import { RouteDraft, type LegSlot, type Waypoint } from './route-model';
+import { activityInfo, parseActivity, type Activity } from './activity';
 import {
   addRouteLayers,
   clearRouteGeometry,
@@ -47,6 +48,8 @@ import { insetOffset, insetPadding, NO_INSET, type ViewInset } from '../map/view
 
 export interface RouteSummary {
   active: boolean;
+  /** How the route is to be travelled: what it is routed for, and how it is timed. */
+  activity: Activity;
   waypointCount: number;
   distanceM: number;
   /** Legs still being computed. Non-zero means the figures below are partial. */
@@ -150,6 +153,8 @@ export interface LoadableRoute {
   coords: LngLat[];
   waypoints?: Waypoint[];
   legs?: LegSlot[];
+  /** Absent on an import, and on a record saved before there was a choice: walking. */
+  activity?: Activity;
 }
 
 export interface RoutePlannerOptions {
@@ -185,6 +190,8 @@ export interface RoutePlannerOptions {
 export interface DraftSnapshot {
   waypoints: Waypoint[];
   legs: LegSlot[];
+  /** Absent in a copy kept before there was a choice: walking. */
+  activity?: Activity;
   /** The saved route this is, edited or not. Null for one never saved. */
   routeId: string | null;
   name: string | null;
@@ -252,13 +259,51 @@ interface ReplacedPlan {
 }
 
 /**
- * The route's shape, as far as saving goes: where its waypoints are and how each leg was
- * drawn. Legs are not in it — they follow from the waypoints, and arrive after them.
+ * The route's shape, as far as saving goes: where its waypoints are, how each leg was
+ * drawn, and what it is for. Legs are not in it — they follow from the waypoints and the
+ * activity, and arrive after them.
+ *
+ * Walking adds nothing, so a signature kept from before there was a choice (in a reloaded
+ * draft) still matches the route it was taken from.
  */
 function signatureOf(draft: RouteDraft): string {
-  return JSON.stringify(
+  const shape = JSON.stringify(
     draft.getWaypoints().map((w) => [w.lng, w.lat, w.name ?? null, w.freehand === true]),
   );
+  return draft.activity === 'walking' ? shape : `${shape}|${draft.activity}`;
+}
+
+/** Where the activity last chosen is kept, for the next new route. */
+const ACTIVITY_STORAGE_KEY = 'ratmap:route-activity';
+
+function readPreferredActivity(): Activity {
+  try {
+    return parseActivity(globalThis.localStorage?.getItem(ACTIVITY_STORAGE_KEY));
+  } catch {
+    return 'walking';
+  }
+}
+
+function writePreferredActivity(activity: Activity): void {
+  try {
+    globalThis.localStorage?.setItem(ACTIVITY_STORAGE_KEY, activity);
+  } catch {
+    // A preference, not data: a new route walks by default instead.
+  }
+}
+
+/**
+ * Legs saved before cycling existed carry no `costing`, but every one the router drew was
+ * routed on foot. Said so on opening, or changing the activity could never re-route them.
+ * Not the one leg of a file opened without editing state (its ends are `start` and `end`,
+ * see endOfTrack): that is the file's own line, never the router's.
+ */
+function withLegacyCosting(waypoints: readonly Waypoint[], legs: readonly LegSlot[]): LegSlot[] {
+  return legs.map((leg, i) => {
+    if (!leg || leg.costing || leg.freehand) return leg;
+    if (waypoints[i]?.id === 'start' && waypoints[i + 1]?.id === 'end') return leg;
+    return { ...leg, costing: 'foot' };
+  });
 }
 
 /** Whether two lines are the same, vertex for vertex. */
@@ -304,7 +349,9 @@ export class RoutePlanner {
   private positionAt = 0;
 
   private readonly router: OfflineRouter;
-  private draft = new RouteDraft();
+  /** What a new route starts as: the activity last chosen, on this device. */
+  private preferredActivity: Activity = readPreferredActivity();
+  private draft = new RouteDraft({ activity: this.preferredActivity });
   private markers: maplibregl.Marker[] = [];
   /** Torn down with the markers they belong to; see renderMarkers. */
   private markerDisposers: (() => void)[] = [];
@@ -417,6 +464,17 @@ export class RoutePlanner {
 
   isSnappingToPath(): boolean {
     return this.snapToPath;
+  }
+
+  /** Walk, run or cycle. Re-routes what the change of network moves; see RouteDraft.setActivity. */
+  setActivity(activity: Activity): void {
+    if (activity !== this.preferredActivity) {
+      this.preferredActivity = activity;
+      writePreferredActivity(activity);
+    }
+    if (activity === this.draft.activity) return;
+    this.draft.setActivity(activity);
+    this.afterEdit();
   }
 
   setSnapToPath(snap: boolean): void {
@@ -666,7 +724,7 @@ export class RoutePlanner {
     this.inflight?.abort();
     this.inflight = null;
     this.startPrompt = null;
-    this.draft = new RouteDraft();
+    this.draft = new RouteDraft({ activity: this.preferredActivity });
     this.loadedRouteId = null;
     this.loadedName = null;
     this.savedSignature = null;
@@ -738,7 +796,11 @@ export class RoutePlanner {
     this.stopFollowing();
     this.inflight?.abort();
     this.inflight = null;
-    this.draft = new RouteDraft({ waypoints: saved.waypoints, legs: saved.legs });
+    this.draft = new RouteDraft({
+      waypoints: saved.waypoints,
+      legs: saved.legs,
+      activity: parseActivity(saved.activity),
+    });
     this.loadedRouteId = saved.routeId;
     this.loadedName = saved.name;
     this.savedSignature = saved.savedSignature;
@@ -774,11 +836,16 @@ export class RoutePlanner {
     this.loadedName = route.name;
 
     const hasEditingState = Boolean(route.legs?.length && route.waypoints?.length);
+    // A saved record without one was saved when walking was all there was. A file opened
+    // from outside says nothing either way, and takes the activity this device last chose.
+    const activity = route.activity ?? (route.id ? 'walking' : this.preferredActivity);
 
     if (hasEditingState) {
       this.draft = new RouteDraft({
         waypoints: route.waypoints!,
-        legs: route.legs!,
+        // A record with an activity was saved after legs began to say how they were routed.
+        legs: route.activity === undefined ? withLegacyCosting(route.waypoints!, route.legs!) : route.legs!,
+        activity,
       });
     } else {
       // No editing state — an import, or a record written before legs were stored. The
@@ -804,6 +871,7 @@ export class RoutePlanner {
             wayNames: [],
           },
         ],
+        activity,
       });
     }
 
@@ -968,6 +1036,7 @@ export class RoutePlanner {
         const leg = await this.router.computeLeg(ends[0], ends[1], {
           signal: controller.signal,
           snap: this.draft.legSnaps(index),
+          costing: activityInfo(this.draft.activity).costing,
         });
 
         if (controller.signal.aborted) return;
@@ -1346,6 +1415,7 @@ export class RoutePlanner {
   summary(): RouteSummary {
     return {
       active: this.active,
+      activity: this.draft.activity,
       waypointCount: this.draft.waypointCount,
       distanceM: this.draft.totalDistanceM,
       pendingLegs: this.draft.pendingLegs().length,

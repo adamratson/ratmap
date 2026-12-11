@@ -139,6 +139,8 @@ beforeEach(() => {
   regions = [];
   registry = { get: vi.fn() };
   describePoint = vi.fn(() => null);
+  // The activity last chosen outlives a planner, as it should; not a test.
+  localStorage.removeItem('ratmap:route-activity');
   planner = new RoutePlanner({
     map: map as unknown as MLMap,
     registry: registry as unknown as TileSourceRegistry,
@@ -973,6 +975,124 @@ describe('unsaved changes', () => {
   it('counts an import as unsaved', () => {
     planner.load({ name: 'From a file', coords: [ACHINTEE, SUMMIT] });
     expect(planner.hasUnsavedChanges()).toBe(true);
+  });
+});
+
+describe('walking, running and cycling', () => {
+  const waypoints = [
+    { id: 'a', lng: ACHINTEE[0], lat: ACHINTEE[1] },
+    { id: 'b', lng: SUMMIT[0], lat: SUMMIT[1] },
+  ];
+
+  async function planned(): Promise<void> {
+    planner.activate();
+    planner.handleMapClick(click(ACHINTEE));
+    planner.handleMapClick(click(SUMMIT));
+    await settle();
+  }
+
+  it('routes on foot until told otherwise', async () => {
+    await planned();
+    expect(last().activity).toBe('walking');
+    expect(fakes.computeLeg).toHaveBeenLastCalledWith(
+      ACHINTEE,
+      SUMMIT,
+      expect.objectContaining({ costing: 'foot' }),
+    );
+  });
+
+  it('routes again by bike when switched to cycling, and back on undo', async () => {
+    fakes.computeLeg.mockImplementation(async (from: LngLat, to: LngLat, request: RouteRequest) => ({
+      ...snapped(from, to),
+      costing: request.costing,
+    }));
+    await planned();
+    fakes.computeLeg.mockClear();
+
+    planner.setActivity('cycling');
+    await settle();
+    expect(last().activity).toBe('cycling');
+    expect(fakes.computeLeg).toHaveBeenCalledWith(
+      ACHINTEE,
+      SUMMIT,
+      expect.objectContaining({ costing: 'bicycle' }),
+    );
+
+    planner.undo();
+    await settle();
+    expect(last().activity).toBe('walking');
+    expect(planner.getDraft().getLegs()[0]?.costing).toBe('foot');
+  });
+
+  it('keeps the line for a run, which uses the same paths as a walk', async () => {
+    fakes.computeLeg.mockImplementation(async (from: LngLat, to: LngLat, request: RouteRequest) => ({
+      ...snapped(from, to),
+      costing: request.costing,
+    }));
+    await planned();
+    fakes.computeLeg.mockClear();
+
+    planner.setActivity('running');
+    await settle();
+    expect(last().activity).toBe('running');
+    expect(fakes.computeLeg).not.toHaveBeenCalled();
+  });
+
+  it('never re-routes an imported track to change the activity (C10)', async () => {
+    planner.load({ name: 'From a file', coords: [ACHINTEE, CIC_HUT, SUMMIT] });
+    await settle();
+    planner.setActivity('cycling');
+    await settle();
+    expect(fakes.computeLeg).not.toHaveBeenCalled();
+    expect(planner.getDraft().coordinates()).toEqual([ACHINTEE, CIC_HUT, SUMMIT]);
+  });
+
+  it('re-routes a route saved before there was a choice, whose legs were walked', async () => {
+    planner.load({ id: 'old', name: 'Old', coords: [ACHINTEE, SUMMIT], waypoints, legs: [snapped(ACHINTEE, SUMMIT)] });
+    expect(last().activity).toBe('walking');
+    planner.setActivity('cycling');
+    await settle();
+    expect(fakes.computeLeg).toHaveBeenCalledWith(
+      ACHINTEE,
+      SUMMIT,
+      expect.objectContaining({ costing: 'bicycle' }),
+    );
+  });
+
+  it('opens a saved route as what it was saved for, and counts a change as unsaved', () => {
+    const legs = [{ ...snapped(ACHINTEE, SUMMIT), costing: 'bicycle' as const }];
+    planner.load({ id: 'ride', name: 'Ride', coords: [ACHINTEE, SUMMIT], waypoints, legs, activity: 'cycling' });
+    expect(last()).toMatchObject({ activity: 'cycling', unsaved: false });
+    expect(fakes.computeLeg).not.toHaveBeenCalled();
+
+    planner.setActivity('running');
+    expect(planner.hasUnsavedChanges()).toBe(true);
+  });
+
+  it('starts the next new route as the activity last chosen', async () => {
+    await planned();
+    planner.setActivity('running');
+    planner.close();
+    expect(planner.summary().activity).toBe('running');
+  });
+
+  it('keeps the activity across a reload', async () => {
+    await planned();
+    planner.setActivity('cycling');
+    await settle();
+    const snapshot = planner.snapshot()!;
+    expect(snapshot.activity).toBe('cycling');
+
+    localStorage.removeItem('ratmap:route-activity');
+    const reloaded = new RoutePlanner({
+      map: map as unknown as MLMap,
+      registry: registry as unknown as TileSourceRegistry,
+      downloadedRegions: () => regions,
+      onChange: () => {},
+      theme: () => 'dark',
+    });
+    reloaded.restore(snapshot);
+    expect(reloaded.summary().activity).toBe('cycling');
   });
 });
 

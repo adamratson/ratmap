@@ -150,9 +150,12 @@ describe('OfflineRouter and ways tagged private', () => {
   );
   const ACCESS_FILENAME = 'test-access-1.pmtiles';
 
-  function accessTile(geometry: number[][]): Uint8Array {
+  function accessTile(
+    geometry: number[][],
+    tags: Record<string, string> = { foot: 'designated' },
+  ): Uint8Array {
     return fromGeojsonVt(
-      { access: { features: [{ type: 2, geometry: [geometry], tags: { foot: 'designated' } }] } },
+      { access: { features: [{ type: 2, geometry: [geometry], tags }] } },
       { version: 2, extent: EXTENT },
     );
   }
@@ -188,6 +191,21 @@ describe('OfflineRouter and ways tagged private', () => {
   it('routes over a private way the access artifact opens on foot', async () => {
     const leg = await routerFor(accessTile([[200, 2048], [3900, 2048]])).computeLeg(FROM, TO);
     expect(leg.kind).toBe('snapped');
+  });
+
+  it('lets a bike onto a private way only where it is a bridleway or byway', async () => {
+    const ALONG = [[200, 2048], [3900, 2048]];
+    // `foot` and a public footpath open it to walkers and say nothing for a bike.
+    for (const tags of [{ foot: 'designated' }, { designation: 'public_footpath' }] as Record<string, string>[]) {
+      const router = routerFor(accessTile(ALONG, tags));
+      expect((await router.computeLeg(FROM, TO, { costing: 'bicycle' })).kind).toBe('straight');
+      expect((await router.computeLeg(FROM, TO)).kind).toBe('snapped');
+    }
+    // The College Valley road itself: a bridleway, so rideable.
+    const bridleway = routerFor(accessTile(ALONG, { foot: 'designated', designation: 'public_bridleway' }));
+    const leg = await bridleway.computeLeg(FROM, TO, { costing: 'bicycle' });
+    expect(leg.kind).toBe('snapped');
+    expect(leg.costing).toBe('bicycle');
   });
 
   it('still refuses a private way when the open one beside it is a different way', async () => {

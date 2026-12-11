@@ -1,5 +1,6 @@
 import { distanceMetres, nearestPointOnPath, type LngLat } from './geo';
 import type { ComputedLeg } from './router';
+import { activityInfo, type Activity } from './activity';
 
 // The route being edited, as plain data. No map, no router, no storage — so the editing
 // rules (what a drag invalidates, what undo restores, where an inserted waypoint goes) are
@@ -41,6 +42,8 @@ export type LegSlot = ComputedLeg | null;
 export interface RouteDraftState {
   waypoints: Waypoint[];
   legs: LegSlot[];
+  /** How the route is to be travelled: what it is routed for and how it is timed. */
+  activity: Activity;
 }
 
 /** How many edits can be undone. Deep snapshots, so this is a memory bound too. */
@@ -55,10 +58,31 @@ export function newWaypointId(): string {
 export class RouteDraft {
   private waypoints: Waypoint[] = [];
   private legs: LegSlot[] = [];
+  private activityMode: Activity = 'walking';
   private readonly undoStack: RouteDraftState[] = [];
 
   constructor(state?: Partial<RouteDraftState>) {
-    if (state) this.restore({ waypoints: [], legs: [], ...state });
+    if (state) this.restore({ waypoints: [], legs: [], activity: 'walking', ...state });
+  }
+
+  get activity(): Activity {
+    return this.activityMode;
+  }
+
+  /**
+   * Change how the route is travelled. An edit, so it can be undone.
+   *
+   * Legs the router routed for the other network go back to be routed again — walking and
+   * running share one, so only a change to or from cycling moves the line. A freehand leg
+   * stays straight, and geometry from a file (no `costing`) stays as its author drew it:
+   * changing the activity to get a ride time must not quietly re-route someone's track.
+   */
+  setActivity(activity: Activity): void {
+    if (activity === this.activityMode) return;
+    this.snapshot();
+    this.activityMode = activity;
+    const costing = activityInfo(activity).costing;
+    this.forgetLegs((leg) => leg.costing !== undefined && leg.costing !== costing);
   }
 
   getWaypoints(): Waypoint[] {
@@ -265,6 +289,7 @@ export class RouteDraft {
     if (!previous) return false;
     this.waypoints = previous.waypoints;
     this.legs = previous.legs;
+    this.activityMode = previous.activity;
     return true;
   }
 
@@ -310,6 +335,7 @@ export class RouteDraft {
     return {
       waypoints: this.getWaypoints(),
       legs: this.legs.map((leg) => (leg ? { ...leg, coords: leg.coords.map(copyCoord) } : null)),
+      activity: this.activityMode,
     };
   }
 
@@ -318,6 +344,7 @@ export class RouteDraft {
     this.legs = state.legs.map((leg) =>
       leg ? { ...leg, coords: leg.coords.map(copyCoord) } : null,
     );
+    this.activityMode = state.activity;
   }
 
   private invalidateAround(index: number): void {

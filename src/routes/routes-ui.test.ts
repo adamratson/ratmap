@@ -34,6 +34,7 @@ function deps(container: HTMLElement) {
 
 const BASE: RouteSummary = {
   active: true,
+  activity: 'walking',
   waypointCount: 2,
   distanceM: 8200,
   pendingLegs: 0,
@@ -461,6 +462,56 @@ describe('Naismith time in the panel', () => {
 
   it('gives no time without a climb figure, rather than a flat-ground guess', () => {
     expect(stats(render({ profile: null }))).not.toHaveProperty('Naismith');
+  });
+
+  it('times a run at 10 km/h on the flat with the same climb allowance', () => {
+    // (8200 m + 1300 m × 8.33) / 10 km/h = 1.9 hr.
+    const shown = stats(render({ profile, activity: 'running' }));
+    expect(shown['Run time']).toBe('1 hr 55 min');
+    expect(shown).not.toHaveProperty('Naismith');
+  });
+
+  it('times a ride at 15 km/h on the flat with the same climb allowance', () => {
+    // (8200 m + 1300 m × 8.33) / 15 km/h = 1.27 hr.
+    expect(stats(render({ profile, activity: 'cycling' }))['Ride time']).toBe('1 hr 15 min');
+  });
+
+  it('updates the strip at rest too', () => {
+    const strip = document.createElement('div');
+    renderRouteStrip({ ...BASE, profile, activity: 'running' }, strip);
+    expect(strip.textContent).toContain('1 hr 55 min');
+  });
+});
+
+describe('the activity picker', () => {
+  const picker = (panel: HTMLElement) =>
+    [...panel.querySelectorAll<HTMLInputElement>('.route-activity input[type="radio"]')];
+
+  it('offers walk, run and cycle, with the route’s own chosen', () => {
+    const panel = render({ activity: 'running' });
+    const radios = picker(panel);
+    expect(radios.map((r) => r.value)).toEqual(['walking', 'running', 'cycling']);
+    expect(radios.filter((r) => r.checked).map((r) => r.value)).toEqual(['running']);
+  });
+
+  it('tells the planner when another is picked', () => {
+    const container = document.createElement('div');
+    const setActivity = vi.fn();
+    renderRoutePanel(
+      { ...BASE },
+      { ...deps(container), planner: { setActivity } as unknown as RoutePlanner },
+    );
+    const cycle = picker(container).find((r) => r.value === 'cycling')!;
+    cycle.checked = true;
+    cycle.dispatchEvent(new Event('change'));
+    expect(setActivity).toHaveBeenCalledWith('cycling');
+  });
+
+  it('says what the map cannot know about cycling, and only for cycling', () => {
+    expect(render({ activity: 'cycling' }).querySelector('.route-activity .route-note')?.textContent).toMatch(
+      /can’t tell where cycling is allowed/,
+    );
+    expect(render({ activity: 'walking' }).querySelector('.route-activity .route-note')).toBeNull();
   });
 });
 

@@ -72,6 +72,8 @@
      the one mark on it that means "you are here". */
   --profile-line: #14171a;
   --profile-fill: rgba(20, 23, 26, 0.1);
+  /* Translucent ink, so a gridline reads over the fill as well as over the panel. */
+  --profile-grid: rgba(20, 23, 26, 0.14);
 
   /* The follow screen is dark in both themes — see the comment on .route-follow. */
   --follow-surface: #0e1114;
@@ -190,6 +192,7 @@
 
   --profile-line: #e6e9ed;
   --profile-fill: rgba(230, 233, 237, 0.1);
+  --profile-grid: rgba(230, 233, 237, 0.14);
 
   --marker-start: #22c55e;
   --marker-end: #f87171;
@@ -2336,6 +2339,43 @@ textarea {
   overflow: visible;
 }
 
+/* The profile with its height axis: labels in a column of their own on the left, the
+   chart filling the rest. The labels sit at the same heights as the chart's gridlines. */
+.profile-figure {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.profile-figure .profile-chart {
+  margin-top: 0;
+}
+
+.profile-axis {
+  position: relative;
+  /* Wide enough for "10000 ft"; the labels are absolutely placed, so they set no width. */
+  min-width: 2.9rem;
+  height: 5.5rem;
+}
+
+.profile-tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  font-size: 0.65rem;
+  line-height: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.profile-gridline {
+  stroke: var(--profile-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 .profile-area {
   fill: var(--profile-fill);
   stroke: none;
@@ -2812,8 +2852,16 @@ textarea {
 /* The follow screen's surface is always the dark navy token, in both app themes (see the
    comment on .route-follow) — the marker's halo has to match that rather than the
    light-theme --surface it uses everywhere else, or it reads as a hole in the line. */
-.route-follow .profile-chart {
+.route-follow .profile-figure {
   margin-top: 1rem;
+}
+
+.route-follow .profile-tick {
+  color: var(--follow-muted);
+}
+
+.route-follow .profile-gridline {
+  stroke: rgba(255, 255, 255, 0.14);
 }
 
 .route-follow .profile-position {

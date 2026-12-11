@@ -13,7 +13,7 @@ import {
   travelSeconds,
 } from './activity';
 import { formatElevationChange } from './profile';
-import { renderProfileChart } from './profile-chart';
+import { renderProfileChart, renderProfileFigure } from './profile-chart';
 import { parseRouteFile, toGeoJson, toGpx, type ImportedRoute } from './gpx';
 import { deleteRoute, listRoutes, saveRoute, type SavedRoute } from './route-store';
 import type { RoutePlanner, RouteSummary } from './route-planner';
@@ -222,7 +222,7 @@ function planSection(
   }
 
   if (summary.profile) {
-    const chart = renderProfileChart(summary.profile, {
+    const chart = renderProfileFigure(summary.profile, {
       currentDistanceM: summary.currentDistanceM,
     });
     if (chart) section.append(chart);
@@ -821,7 +821,7 @@ function followSection(summary: RouteSummary, planner: RoutePlanner): HTMLElemen
     section.append(state);
 
     if (summary.profile) {
-      const chart = renderProfileChart(summary.profile, { currentDistanceM: follow.alongM });
+      const chart = renderProfileFigure(summary.profile, { currentDistanceM: follow.alongM });
       if (chart) section.append(chart);
     }
 

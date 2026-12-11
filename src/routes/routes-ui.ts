@@ -15,7 +15,7 @@ import {
 import { formatElevationChange } from './profile';
 import { renderProfileChart, renderProfileFigure } from './profile-chart';
 import { parseRouteFile, toGeoJson, toGpx, type ImportedRoute } from './gpx';
-import { deleteRoute, listRoutes, saveRoute, type SavedRoute } from './route-store';
+import { deleteRoute, duplicateOf, listRoutes, saveRoute, type SavedRoute } from './route-store';
 import type { RoutePlanner, RouteSummary } from './route-planner';
 import { SAC_GRADES, sacCssColor, sacGradeInfo } from '../overlays/sac';
 import { AVALANCHE_TERRAIN_ONLY, slopeCssColor } from '../overlays/avalanche';
@@ -1050,6 +1050,35 @@ function routeRow(route: SavedRoute, deps: RoutesUiDeps): HTMLLIElement {
 
   const actions = el('div', 'route-row-actions');
   actions.append(buttonEl('Share', () => openShareDialog(route, onStatus)));
+
+  // A copy to change without losing the original: a variant of a walk, the same hill by
+  // another way. It goes in at the top of the list, with an Undo like a delete's.
+  const duplicate = buttonEl('Duplicate', () => {
+    void (async () => {
+      try {
+        const names = (await listRoutes()).map((saved) => saved.name);
+        const copy = await saveRoute(duplicateOf(route, names));
+        void renderRoutesSheet(deps);
+        const message = `Duplicated as “${copy.name}”`;
+        if (!deps.onUndoableStatus) {
+          onStatus(message, 'ok');
+          return;
+        }
+        deps.onUndoableStatus(message, {
+          label: 'Undo',
+          onSelect: () =>
+            void deleteRoute(copy.id).then(
+              () => void renderRoutesSheet(deps),
+              (err: Error) => onStatus(`Could not remove “${copy.name}”: ${err.message}`, 'error'),
+            ),
+        });
+      } catch (err) {
+        onStatus(`Could not duplicate “${route.name}”: ${(err as Error).message}`, 'error');
+      }
+    })();
+  });
+  duplicate.setAttribute('aria-label', `Duplicate ${route.name}`);
+  actions.append(duplicate);
 
   const remove = buttonEl('×', () => {
     void deleteRoute(route.id).then(

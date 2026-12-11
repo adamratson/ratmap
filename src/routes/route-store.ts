@@ -1,7 +1,7 @@
 import { newId, ROUTES_STORE, tx } from '../app/db';
 import type { LngLat } from './geo';
 import type { Activity } from './activity';
-import type { LegSlot, Waypoint } from './route-model';
+import { newWaypointId, type LegSlot, type Waypoint } from './route-model';
 
 // Saved routes, local-first (C10).
 //
@@ -67,4 +67,34 @@ export async function listRoutes(): Promise<SavedRoute[]> {
 
 export async function deleteRoute(id: string): Promise<void> {
   await tx(ROUTES_STORE, 'readwrite', (store) => store.delete(id));
+}
+
+/**
+ * A copy of a saved route, ready to save: a new record under a name of its own, with
+ * everything else as it was — geometry, legs, figures, activity.
+ *
+ * Its waypoints get new ids. Nothing joins two records by waypoint id today, but the
+ * planner keys its markers on them, and two routes sharing ids is a trap for whatever
+ * first assumes they are unique.
+ */
+export function duplicateOf(route: SavedRoute, takenNames: Iterable<string>): NewRoute {
+  const { id: _id, createdAt: _created, updatedAt: _updated, ...rest } = route;
+  return {
+    ...rest,
+    name: copyName(route.name, takenNames),
+    ...(route.waypoints ? { waypoints: route.waypoints.map((waypoint) => ({ ...waypoint, id: newWaypointId() })) } : {}),
+  };
+}
+
+/**
+ * "Ben Nevis (copy)", then "(copy 2)" and on, the first not taken. A copy of a copy counts
+ * on from its own original's name, not "Ben Nevis (copy) (copy)".
+ */
+export function copyName(name: string, takenNames: Iterable<string>): string {
+  const taken = new Set(takenNames);
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, '');
+  for (let n = 1; ; n++) {
+    const candidate = `${base} (copy${n === 1 ? '' : ` ${n}`})`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }

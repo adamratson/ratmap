@@ -9,7 +9,7 @@ vi.mock('../app/db', async (importOriginal) => ({
   tx: (...args: Parameters<ReturnType<typeof memoryDb>['tx']>) => db.current!.tx(...args),
 }));
 
-const { deleteRoute, listRoutes, saveRoute } = await import('./route-store');
+const { copyName, deleteRoute, duplicateOf, listRoutes, saveRoute } = await import('./route-store');
 
 const COORDS: LngLat[] = [
   [-5.1, 56.8],
@@ -80,5 +80,38 @@ describe('saved routes', () => {
     const drop = await saveRoute(route('Drop'));
     await deleteRoute(drop.id);
     expect(await listRoutes()).toEqual([]);
+  });
+});
+
+describe('duplicating a route', () => {
+  it('names the copy after the original, counting on past copies already there', () => {
+    expect(copyName('Ben Nevis', [])).toBe('Ben Nevis (copy)');
+    expect(copyName('Ben Nevis', ['Ben Nevis (copy)'])).toBe('Ben Nevis (copy 2)');
+    expect(copyName('Ben Nevis', ['Ben Nevis (copy)', 'Ben Nevis (copy 2)'])).toBe('Ben Nevis (copy 3)');
+    // A copy of a copy is another copy of the original, not "(copy) (copy)".
+    expect(copyName('Ben Nevis (copy)', ['Ben Nevis (copy)'])).toBe('Ben Nevis (copy 2)');
+  });
+
+  it('saves a separate record with everything but the name and the ids kept', async () => {
+    const original = await saveRoute({
+      ...route('Ben Nevis'),
+      waypoints: [
+        { id: 'a', lng: -5.1, lat: 56.8, name: 'Achintee' },
+        { id: 'b', lng: -5.0, lat: 56.79 },
+      ],
+    });
+
+    const copy = await saveRoute(duplicateOf(original, ['Ben Nevis']));
+
+    expect(copy.id).not.toBe(original.id);
+    expect(copy.name).toBe('Ben Nevis (copy)');
+    expect(copy.coords).toEqual(original.coords);
+    expect(copy.distanceM).toBe(original.distanceM);
+    expect(copy.ascentM).toBe(original.ascentM);
+    expect(copy.waypoints!.map((w) => w.name)).toEqual(['Achintee', undefined]);
+    expect(copy.waypoints!.map((w) => w.id)).not.toContain('a');
+    expect((await listRoutes()).map((r) => r.name).sort()).toEqual(['Ben Nevis', 'Ben Nevis (copy)']);
+    // The original is untouched.
+    expect((await listRoutes()).find((r) => r.id === original.id)!.waypoints![0].id).toBe('a');
   });
 });

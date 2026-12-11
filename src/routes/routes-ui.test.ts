@@ -8,8 +8,9 @@ import type { LngLat } from './geo';
 const avalancheLayerOn = vi.hoisted(() => ({ value: false }));
 vi.mock('../map/layers', () => ({ isLayerVisible: () => avalancheLayerOn.value }));
 
-vi.mock('./route-store', () => ({
-  deleteRoute: vi.fn(),
+vi.mock('./route-store', async (importOriginal) => ({
+  duplicateOf: (await importOriginal<typeof import('./route-store')>()).duplicateOf,
+  deleteRoute: vi.fn(async () => {}),
   listRoutes: vi.fn(async () => []),
   saveRoute: vi.fn(),
 }));
@@ -939,3 +940,40 @@ describe('the route strip', () => {
   });
 });
 
+
+describe('duplicating a saved route', () => {
+  const saved = {
+    id: 'route-1',
+    name: 'Ben Nevis',
+    coords: [
+      [-5.09, 56.81],
+      [-5.0, 56.797],
+    ] as LngLat[],
+    distanceM: 8200,
+    ascentM: 1300,
+    descentM: 20,
+    hasStraightLegs: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  it('saves a copy under a new name and offers to take it back', async () => {
+    const store = await import('./route-store');
+    vi.mocked(store.listRoutes).mockResolvedValue([saved]);
+    vi.mocked(store.saveRoute).mockImplementation(async (route) => ({ ...saved, ...route, id: 'route-2' }));
+    const container = document.createElement('div');
+    const onUndoableStatus = vi.fn();
+    await renderRoutesSheet({ ...deps(container), onUndoableStatus });
+
+    container.querySelector<HTMLButtonElement>('[aria-label="Duplicate Ben Nevis"]')!.click();
+
+    await vi.waitFor(() => expect(onUndoableStatus).toHaveBeenCalled());
+    expect(store.saveRoute).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ben Nevis (copy)', coords: saved.coords }));
+    expect(vi.mocked(store.saveRoute).mock.calls[0][0]).not.toHaveProperty('id');
+    expect(onUndoableStatus.mock.calls[0][0]).toBe('Duplicated as “Ben Nevis (copy)”');
+
+    onUndoableStatus.mock.calls[0][1].onSelect();
+    expect(store.deleteRoute).toHaveBeenCalledWith('route-2');
+    vi.mocked(store.listRoutes).mockResolvedValue([]);
+  });
+});

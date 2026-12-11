@@ -426,7 +426,7 @@ function startPromptBlock(summary: RouteSummary, planner: RoutePlanner): HTMLEle
     text = 'Finding your location to start from — or tap the map where you’ll start.';
   } else if (prompt.awayM !== undefined) {
     // Whole kilometres at this range: "120.0 km away" is false precision.
-    const away = prompt.awayM >= 10_000 ? `${Math.round(prompt.awayM / 1000)} km` : formatDistance(prompt.awayM);
+    const away = formatDistance(prompt.awayM, { whole: prompt.awayM >= 10_000 });
     text = `You’re ${away} away. Tap the map where you’ll start.`;
   } else {
     text = 'Tap the map where you’ll start.';

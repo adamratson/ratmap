@@ -37,7 +37,8 @@ import {
   renderPathSheet,
   renderPeakSheet,
 } from './overlays/feature-sheets';
-import { addPeaksLayer, peakAt } from './overlays/peaks';
+import { addPeaksLayer, peakAt, peakTextField, PEAKS_LAYER_ID } from './overlays/peaks';
+import { distanceUnits, onUnitsChange } from './app/units';
 import { sacPathAt } from './overlays/sac';
 import { setUpLocation } from './location/location-ui';
 import { PointMarker } from './map/point-marker';
@@ -355,7 +356,8 @@ theme.onChange((next) => {
 if (!isCoarsePointer()) {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
 }
-map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }));
+const scaleControl = new maplibregl.ScaleControl({ unit: distanceUnits() });
+map.addControl(scaleControl);
 
 setUpCompass(map, document.querySelector<HTMLButtonElement>('#compass-btn')!);
 
@@ -546,6 +548,14 @@ const planner = new RoutePlanner({
     }
   },
   onStatus: (message, kind) => status.toast(message, { kind }),
+});
+
+// Units changed in Settings: redraw what stays on screen. Sheets draw with the current
+// units each time they open, and the compass and follow figures on their next reading.
+onUnitsChange(() => {
+  scaleControl.setUnit(distanceUnits());
+  if (map.getLayer(PEAKS_LAYER_ID)) map.setLayoutProperty(PEAKS_LAYER_ID, 'text-field', peakTextField() as never);
+  renderRouteStrip(planner.summary(), routeStrip);
 });
 
 /** Show the route panel — from the routes list, the mode chip, or a tap that edits the route. */

@@ -10,6 +10,7 @@ import type { TileSourceRegistry } from '../map/tile-source-registry';
 import { MAP_FONTS, mapInk, type MapInk } from '../map/flavor';
 import { TOWN_LABEL_LAYER_ID } from '../map/landuse';
 import type { Theme } from '../ui/theme';
+import { formatHeight, heightStyle } from '../app/units';
 import { ensureShapeImage, GRID, type Shape } from './icon-shapes';
 
 // Summits overlay, backed by our own peaks-global.pmtiles — Protomaps v4 dropped `ele`
@@ -71,7 +72,31 @@ const MUNRO_EXPR: any = ['in', 'munro', ['coalesce', ['get', 'lists'], '']];
 
 /** Human-readable elevation, or null when the peak has no usable one. */
 export function formatElevation(ele: unknown): string | null {
-  return typeof ele === 'number' && Number.isFinite(ele) ? `${Math.round(ele)} m` : null;
+  return typeof ele === 'number' && Number.isFinite(ele) ? formatHeight(ele) : null;
+}
+
+/**
+ * A summit's label: its name over its height, in the units set in Settings. The tiles carry
+ * metres; feet are worked out in the expression. Munros get their marker.
+ *
+ * Exported for main.ts, which sets it again on every peak layer when the units change.
+ */
+export function peakTextField(): unknown {
+  const { factor, suffix } = heightStyle();
+  const height = ['concat', ['to-string', ['round', ['*', ['get', 'ele'], factor]]], suffix];
+  // Base label text, unadorned — wrapped with a Munro marker so the two peak kinds share
+  // one case chain instead of duplicating the has-name/has-ele fallbacks.
+  const base = [
+    'case',
+    ['all', ['has', 'name'], ['has', 'ele']],
+    ['concat', ['get', 'name'], '\n', height],
+    ['has', 'name'],
+    ['get', 'name'],
+    ['has', 'ele'],
+    height,
+    '',
+  ];
+  return ['case', MUNRO_EXPR, ['concat', '▲ ', base], base];
 }
 
 /** Metres of prominence a peak needs for its Wikidata id to bring it in early: z13's floor. */
@@ -204,16 +229,6 @@ export function addPeaksLayer(map: MLMap, registry: TileSourceRegistry, theme: T
   // share one case chain instead of duplicating the has-name/has-ele fallbacks. Same `any`
   // reasoning as MUNRO_EXPR: factored out of the layout literal, it loses the tuple typing
   // contextual inference would otherwise give it.
-  const baseTextField: any = [
-    'case',
-    ['all', ['has', 'name'], ['has', 'ele']],
-    ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['get', 'ele']]], ' m'],
-    ['has', 'name'],
-    ['get', 'name'],
-    ['has', 'ele'],
-    ['concat', ['to-string', ['round', ['get', 'ele']]], ' m'],
-    '',
-  ];
 
   // Inserted below the basemap's town/city labels (TOWN_LABEL_LAYER_ID, from
   // @protomaps/basemaps), not appended on top. MapLibre resolves symbol collisions in
@@ -256,7 +271,7 @@ export function addPeaksLayer(map: MLMap, registry: TileSourceRegistry, theme: T
         // missing rather than leaving a stray separator or a blank line. A Munro gets a ▲
         // prefix: colour alone isn't a safe way to mark list membership (washes out on a
         // greyscale screen in rain), so shape carries it too.
-        'text-field': ['case', MUNRO_EXPR, ['concat', '▲ ', baseTextField], baseTextField],
+        'text-field': peakTextField() as never,
         // Medium, not Regular: the only weight above Regular we bundle (public/fonts has no
         // Bold), but heavy enough to hold up against a busy hillshaded background.
         'text-font': [MAP_FONTS.medium],

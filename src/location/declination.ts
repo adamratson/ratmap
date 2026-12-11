@@ -21,6 +21,7 @@
 // field rotated back to geodetic north, east and down.
 
 import cof from './WMM2025.COF?raw';
+import { angleRoundsToZero, angleUnits, formatAngleSize } from '../app/units';
 
 export interface MagneticField {
   /** Degrees east of true north; negative is west. */
@@ -222,17 +223,11 @@ export function fieldAt(lat: number, lng: number, year: number, heightKm = 0): M
   };
 }
 
-/** An angle's size as written: a tenth of a degree under 10°, whole degrees beyond. */
-function magnitude(degrees: number): string {
-  const abs = Math.abs(degrees);
-  return abs < 9.95 ? abs.toFixed(1) : Math.round(abs).toString();
-}
-
-/** "1.4° W", "12° E". */
+/** "1.4° W", "12° E" — or "25 mils W", in Settings' angle units. */
 export function formatAngle(degrees: number, east: string, west: string): string {
-  const text = magnitude(degrees);
-  if (Number(text) === 0) return '0°';
-  return `${text}° ${degrees > 0 ? east : west}`;
+  if (angleRoundsToZero(degrees)) return angleUnits() === 'mils' ? '0 mils' : '0°';
+  const text = formatAngleSize(degrees);
+  return `${text} ${degrees > 0 ? east : west}`;
 }
 
 /**
@@ -244,11 +239,15 @@ export function formatAngle(degrees: number, east: string, west: string): string
  */
 export function compassAdvice(field: MagneticField): string | null {
   if (field.horizontal < COMPASS_UNRELIABLE_NT) return null;
-  const text = magnitude(field.declination);
-  if (Number(text) < 1) return 'Under 1°, less than a compass can be set to: no correction needed.';
+  const text = formatAngleSize(field.declination);
+  if (Math.abs(field.declination) < 0.95) {
+    // A mil compass is marked in 20s, a degree one in 2s: under a degree is under either.
+    const floor = angleUnits() === 'mils' ? '18 mils' : '1°';
+    return `Under ${floor}, less than a compass can be set to: no correction needed.`;
+  }
   return field.declination < 0
-    ? `Add ${text}° to a bearing taken from the map before following it on a compass.`
-    : `Take ${text}° off a bearing taken from the map before following it on a compass.`;
+    ? `Add ${text} to a bearing taken from the map before following it on a compass.`
+    : `Take ${text} off a bearing taken from the map before following it on a compass.`;
 }
 
 /** One line for the foot of a printed sheet, which carries its own date. */

@@ -267,12 +267,8 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Human-readable distance: metres below a kilometre, kilometres above. */
-export function formatDistance(metres: number): string {
-  if (!Number.isFinite(metres)) return '—';
-  if (metres < 1000) return `${Math.round(metres / 10) * 10} m`;
-  return `${(metres / 1000).toFixed(metres < 10_000 ? 2 : 1)} km`;
-}
+/** Human-readable distance, in the units set in Settings: see app/units.ts. */
+export { formatDistance } from '../app/units';
 
 /** Compass points, coarse enough to be useful at a glance and read aloud. */
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;

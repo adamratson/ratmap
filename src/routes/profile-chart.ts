@@ -1,5 +1,6 @@
 import type { ElevationProfile } from './profile';
 import { formatDistance } from './geo';
+import { formatHeight } from '../app/units';
 
 // The elevation profile as an inline SVG.
 //
@@ -53,7 +54,7 @@ export function renderProfileChart(
   svg.setAttribute('role', 'img');
   svg.setAttribute(
     'aria-label',
-    `Elevation profile: ${Math.round(low)} to ${Math.round(high)} metres over ${formatDistance(totalM)}`,
+    `Elevation profile: ${formatHeight(low)} to ${formatHeight(high)} over ${formatDistance(totalM)}`,
   );
 
   for (const span of contiguousSpans(profile)) {

@@ -2,6 +2,7 @@ import { COMPASS_UNRELIABLE_NT, fieldNear, type MagneticField } from '../locatio
 import { HeadingWatcher, trueHeading, type Heading, type HeadingPermission } from '../location/heading';
 import { bearingTo, formatBearing, turnTo, type BearingToPoint, type Fix } from '../location/bearing';
 import { formatDistance } from '../routes/geo';
+import { formatAngleWhole } from '../app/units';
 import { gridConvergence, gridFor } from '../print/grid';
 
 // The compass panel: which way the phone is pointing, as a number to walk on.
@@ -202,7 +203,7 @@ export class CompassView {
     setText(body, '.compass-grid-name', readings.gridName === 'OS National Grid' ? 'Grid (OS)' : `Grid (${readings.gridName})`);
     const accuracyRow = body.querySelector<HTMLElement>('.compass-accuracy-row')!;
     accuracyRow.hidden = accuracy === null;
-    if (accuracy !== null) setText(body, '.compass-accuracy', `±${Math.round(accuracy)}°`);
+    if (accuracy !== null) setText(body, '.compass-accuracy', `±${formatAngleWhole(accuracy)}`);
 
     this.turnDial(readings.magnetic, field);
     this.renderTarget();
@@ -276,7 +277,7 @@ export class CompassView {
       '.compass-steer',
       Math.abs(turn) <= ON_BEARING_DEG
         ? 'On bearing'
-        : `Turn ${Math.round(Math.abs(turn))}° ${turn > 0 ? 'right' : 'left'}`,
+        : `Turn ${formatAngleWhole(turn)} ${turn > 0 ? 'right' : 'left'}`,
     );
   }
 

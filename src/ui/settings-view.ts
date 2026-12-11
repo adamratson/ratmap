@@ -1,7 +1,15 @@
 import { DebugOverlay, isDebugOverlayEnabled, setDebugOverlayEnabled } from '../app/debug';
 import type { ThemeController, ThemePreference } from './theme';
+import {
+  angleUnits,
+  distanceUnits,
+  setAngleUnits,
+  setDistanceUnits,
+  type AngleUnits,
+  type DistanceUnits,
+} from '../app/units';
 
-// The More view: printing, then the settings — the theme and the debug overlay. The things
+// The More view: printing, then the settings — the theme, units, and the debug overlay. The things
 // used now and then, behind one chip, so the everyday destinations all fit a phone's row.
 
 /**
@@ -21,6 +29,43 @@ export function syncDebugOverlay(sheetElement: HTMLElement): void {
     debugOverlay.stop();
     debugOverlay = null;
   }
+}
+
+const DISTANCE_OPTIONS: { value: DistanceUnits; label: string }[] = [
+  { value: 'metric', label: 'Metric' },
+  { value: 'imperial', label: 'Imperial' },
+];
+
+const ANGLE_OPTIONS: { value: AngleUnits; label: string }[] = [
+  { value: 'degrees', label: 'Degrees' },
+  { value: 'mils', label: 'Mils' },
+];
+
+/** A labelled row of radio buttons, the way Theme is drawn. */
+function segmentedRow(
+  name: string,
+  label: string,
+  note: string,
+  options: readonly { value: string; label: string }[],
+): string {
+  return `
+    <div class="settings-row settings-row-static">
+      <span class="settings-row-text">
+        <span class="settings-row-label" id="${name}-label">${label}</span>
+        <span class="settings-row-note">${note}</span>
+      </span>
+      <div class="segmented" role="radiogroup" aria-labelledby="${name}-label">
+        ${options
+          .map(
+            (option) => `
+          <label>
+            <input type="radio" name="${name}" value="${option.value}" />
+            <span>${option.label}</span>
+          </label>`,
+          )
+          .join('')}
+      </div>
+    </div>`;
 }
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -43,7 +88,7 @@ export function renderSettingsView(
         ? `<button type="button" class="more-row" id="more-print">
       <span class="settings-row-text">
         <span class="settings-row-label">Print a map</span>
-        <span class="settings-row-note">An A4 PDF at 1:25 000 or 1:50 000, with a grid.</span>
+        <span class="settings-row-note">A PDF at 1:10 000 to 1:100 000, any size, with a grid.</span>
       </span>
       <span class="more-row-chevron" aria-hidden="true">›</span>
     </button>`
@@ -67,6 +112,18 @@ export function renderSettingsView(
         ).join('')}
       </div>
     </div>
+    ${segmentedRow(
+      'distance-units',
+      'Units',
+      'Distances and heights: kilometres and metres, or miles and feet. Contours stay in metres, as they are mapped.',
+      DISTANCE_OPTIONS,
+    )}
+    ${segmentedRow(
+      'angle-units',
+      'Compass',
+      'Bearings and declination in degrees, or in mils (6400 to the circle).',
+      ANGLE_OPTIONS,
+    )}
     <label class="settings-row">
       <span class="settings-row-text">
         <span class="settings-row-label">Debug overlay</span>
@@ -94,6 +151,10 @@ export function renderSettingsView(
     });
   }
 
+  // Whatever else is on screen redraws through onUnitsChange (main.ts).
+  bindRadios(body, 'distance-units', distanceUnits(), (value) => setDistanceUnits(value as DistanceUnits));
+  bindRadios(body, 'angle-units', angleUnits(), (value) => setAngleUnits(value as AngleUnits));
+
   if (onPrint) body.querySelector('#more-print')!.addEventListener('click', onPrint);
 
   const toggle = body.querySelector<HTMLInputElement>('#debug-overlay-toggle')!;
@@ -102,4 +163,13 @@ export function renderSettingsView(
     setDebugOverlayEnabled(toggle.checked);
     syncDebugOverlay(sheetElement);
   });
+}
+
+function bindRadios(body: HTMLElement, name: string, current: string, onChoose: (value: string) => void): void {
+  for (const radio of body.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) {
+    radio.checked = radio.value === current;
+    radio.addEventListener('change', () => {
+      if (radio.checked) onChoose(radio.value);
+    });
+  }
 }

@@ -1,4 +1,5 @@
 import { distanceMetres, trueBearing } from '../routes/geo';
+import { formatBearing as formatBearingInUnits } from '../app/units';
 import type { MagneticField } from './declination';
 import { COMPASS_UNRELIABLE_NT } from './declination';
 
@@ -44,10 +45,9 @@ export function bearingTo(fix: Fix, target: [number, number], field: MagneticFie
   };
 }
 
-/** "047°": three figures, as a bearing is said and set on a compass. */
+/** "047°", or "0836 mils": as a bearing is said and set on a compass, in Settings' units. */
 export function formatBearing(degrees: number): string {
-  const whole = Math.round(normalise(degrees)) % 360;
-  return `${whole.toString().padStart(3, '0')}°`;
+  return formatBearingInUnits(degrees);
 }
 
 /**

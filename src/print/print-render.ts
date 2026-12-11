@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 import { declinationLine, magneticField } from '../location/declination';
+import { angleRoundsToZero, formatAngleSize } from '../app/units';
 import { buildBaseStyle } from '../map/base-style';
 import { applyAllStoredVisibility } from '../map/layers';
 import { supplyParkingIcons } from '../map/parking';
@@ -373,11 +374,11 @@ function drawGrid(
   // The key, bottom left: enough to give a full grid reference and to turn a bearing off
   // the lines into a true one.
   const squares = overlay.squares.length > 0 ? ` ${overlay.squares.join('/')}` : '';
-  const turn = Math.abs(overlay.convergence);
-  const north =
-    turn < 0.05
-      ? 'Grid north is true north'
-      : `Grid north ${turn.toFixed(1)}° ${overlay.convergence > 0 ? 'E' : 'W'} of true`;
+  // In Settings' angle units, like the declination line beside it: a sheet printed for a
+  // mil compass says its corrections in mils.
+  const north = angleRoundsToZero(overlay.convergence)
+    ? 'Grid north is true north'
+    : `Grid north ${formatAngleSize(overlay.convergence)} ${overlay.convergence > 0 ? 'E' : 'W'} of true`;
   const lines = [`${overlay.grid.name}${squares} · 1 km squares`, north];
   ctx.font = `400 ${px(2.1)}px "Barlow", system-ui, sans-serif`;
   const pad = px(1);

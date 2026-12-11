@@ -1,4 +1,5 @@
 import { densify, distanceMetres, pathLengthMetres, resamplePath, type LngLat } from './geo';
+import { formatHeight } from '../app/units';
 
 // Elevation profile maths. Pure: takes coordinates and their sampled heights, returns the
 // profile and the ascent/descent totals. No DEM reading, no map — see terrain-sampler.ts
@@ -147,6 +148,7 @@ function accumulate(elevations: readonly number[]): { ascentM: number; descentM:
   return { ascentM, descentM };
 }
 
+/** A climb or a descent, in Settings' units. */
 export function formatElevationChange(metres: number): string {
-  return `${Math.round(metres)} m`;
+  return formatHeight(metres);
 }

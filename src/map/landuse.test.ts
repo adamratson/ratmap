@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { layers as basemapLayers } from '@protomaps/basemaps';
 import type { LayerSpecification } from 'maplibre-gl';
-import { ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
+import { RIVER_INK, ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
 import {
   isOverGroundLayer,
   OVER_GROUND_FROM_LAYER_ID,
@@ -168,6 +168,25 @@ describe('roads', () => {
         expect(contrast(STREAM_INK[theme], ground!)).toBeGreaterThanOrEqual(3);
       }
     }
+  });
+
+  it('keeps a river mapped as a line alone visible once it would have filled', () => {
+    // From z15 the line used to take the water fill's own colour, for rivers with a polygon
+    // over them. A mountain river with none was left at 1.3:1 at night and 1.5 by day.
+    for (const theme of ['light', 'dark'] as const) {
+      const river = ratmapBasemapLayers('basemap', theme, { lang: 'en' }).find((l) => l.id === 'water_river')!;
+      expect(paintValue('line', 'line-color', river.paint!['line-color' as never], 16)).toEqual(
+        styleColor(RIVER_INK[theme]),
+      );
+      expect(contrast(RIVER_INK[theme], ratmapFlavor(theme).earth!)).toBeGreaterThanOrEqual(2.2);
+    }
+  });
+
+  it('sets lakes off the night ground', () => {
+    const night = ratmapFlavor('dark');
+    expect(contrast(night.water, night.earth)).toBeGreaterThanOrEqual(1.7);
+    // Their names still read on the water they sit in.
+    expect(contrast(night.ocean_label!, night.water)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('draws streams and rivers beneath the water fill, so a lake hides the river through it', () => {

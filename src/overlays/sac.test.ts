@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Map as MLMap } from 'maplibre-gl';
 import { SAC_GRADES, addSacLayers, sacGradeInfo, sacPathAt } from './sac';
-import { contrast, paintValue, styleColor } from '../test-support/paint-value';
+import { blend, contrast, paintValue, styleColor } from '../test-support/paint-value';
 
 function fakeMap(layerIds: string[], features: Array<Record<string, unknown>> = []) {
   return {
@@ -89,7 +89,7 @@ describe('addSacLayers', () => {
   it('colours the band by grade, from the tiles own property', () => {
     const map = fakeMap([]);
 
-    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12 });
+    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12, theme: 'light' });
 
     const band = vi.mocked(map.addLayer).mock.calls[0][0] as unknown as Record<string, unknown>;
     const color = JSON.stringify((band.paint as Record<string, unknown>)['line-color']);
@@ -98,10 +98,27 @@ describe('addSacLayers', () => {
     expect(color).toContain('#8b8b8b');
   });
 
+  it('draws the night bands in a lighter ramp, every grade readable on graphite', () => {
+    const map = fakeMap([]);
+    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12, theme: 'dark' });
+    const band = vi.mocked(map.addLayer).mock.calls[0][0] as unknown as Record<string, unknown>;
+    const color = JSON.stringify((band.paint as Record<string, unknown>)['line-color']);
+    for (const entry of SAC_GRADES) expect(color).toContain(entry.nightColor);
+
+    // At the band's full strength (0.6) over night earth: the day ramp gave T5 1.8:1 and
+    // T6 1.5, the hardest grades the faintest.
+    for (const entry of SAC_GRADES) {
+      expect([entry.short, contrast(blend(entry.nightColor, '#161a1f', 0.6), '#161a1f') >= 3]).toEqual([
+        entry.short,
+        true,
+      ]);
+    }
+  });
+
   it('keeps the bands quiet at the zooms where every graded path is in view', () => {
     const map = fakeMap([]);
 
-    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12 });
+    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12, theme: 'light' });
 
     const band = vi.mocked(map.addLayer).mock.calls[0][0] as unknown as Record<string, unknown>;
     const opacity = (band.paint as Record<string, unknown>)['line-opacity'];
@@ -114,7 +131,7 @@ describe('addSacLayers', () => {
   it('draws the grade as a narrow band round the path, not a ribbon', () => {
     // At 4-12 px it was the widest thing on a graded path from z14 (Andorra, 2026-11-27).
     const map = fakeMap([]);
-    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12 });
+    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12, theme: 'light' });
     const band = vi.mocked(map.addLayer).mock.calls[0][0] as unknown as Record<string, unknown>;
     const width = (zoom: number) =>
       paintValue('line', 'line-width', (band.paint as Record<string, unknown>)['line-width'], zoom) as number;
@@ -136,7 +153,7 @@ describe('grade labels', () => {
   it('draws the label layer in the label ink, not the band colour', () => {
     const map = fakeMap([]);
 
-    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12 });
+    addSacLayers(map, 'region-lochaber-sac', { minzoom: 12, theme: 'light' });
 
     const labels = vi
       .mocked(map.addLayer)

@@ -133,9 +133,11 @@ const NIGHT: Flavor = {
   background: '#0e1114',
   earth: '#161a1f',
   // Lifted and blue, not sunk: #0f1a22 was the first try, and at night the lochs
-  // disappeared into the land. Water is a landmark, so it must read.
-  water: '#1d3040',
-  ocean_label: '#8fb8cd', // 6.4:1 on the water halo; 2.8 before
+  // disappeared into the land. Water is a landmark, so it must read. #1d3040 after that
+  // was still 1.3:1 on graphite, a loch a shade off the hillside; 1.8:1 now (2026-12-11),
+  // as near day's 1.5 as a dark ground allows without the water outshining the land.
+  water: '#2a4660',
+  ocean_label: '#8fb8cd', // 4.6:1 on the water halo; 2.8 before
 
   park_a: '#18201c',
   park_b: '#1a241f',
@@ -208,6 +210,17 @@ const NIGHT: Flavor = {
 export const STREAM_INK: Record<Theme, string> = {
   light: '#3f7fa3',
   dark: '#4f8db3',
+};
+
+/**
+ * What a river's line fades to from z15, where most rivers also have a water polygon
+ * drawn over the line (landuse.ts). Half-way from STREAM_INK to the water, not the water
+ * itself: a mountain river mapped as a line with no polygon used to fade to the lake fill
+ * and all but vanish, 1.3:1 at night and 1.5 by day. Now 3.0:1 at night and 2.3 by day.
+ */
+export const RIVER_INK: Record<Theme, string> = {
+  light: '#74a1b8',
+  dark: '#3d6a8a',
 };
 
 /**
@@ -388,7 +401,10 @@ const NIGHT_INK: MapInk = {
   routeStraight: '#f59e0b',
   routeCasing: 'rgba(14,17,20,0.9)',
   offRoute: '#f87171',
-  terrainDot: '#c2b8a8',
+  // Chalk, but dimmed: at #c2b8a8 (6.8:1) a scree slope's stipple outshone the path
+  // across it (6.3:1) and became the loudest thing on the hillside. 4.4:1 now — under the
+  // paths, over the index contours (3.2:1).
+  terrainDot: '#9a9183',
   terrainRock: '#a89a86',
   hillshadeHighlight: 'rgba(154,163,173,0.45)',
   hillshadeShadow: '#000000',

@@ -1,6 +1,7 @@
 import type { Map as MLMap, MapGeoJSONFeature, PointLike } from 'maplibre-gl';
 import { isCoarsePointer } from '../ui/pointer';
 import { MAP_FONTS } from '../map/flavor';
+import type { Theme } from '../ui/theme';
 
 // The SAC hiking scale (T1–T6) on the paths that carry it.
 //
@@ -39,7 +40,16 @@ export interface SacGradeInfo {
   label: string;
   /** What it demands of the walker, in one line. */
   note: string;
+  /** The band on the day map. */
   color: string;
+  /**
+   * The band on the night map: the same hue, lighter. The day ramp on graphite ran the
+   * wrong way — T1 2.3:1 down to T5 1.8 and T6 1.5 at full strength, so the grades that
+   * matter most were the faintest on the map (2026-12-11). These are 3.0–4.5:1, and the
+   * same values as the dark sheet's swatches (--sac-t* in style.css), so a swatch matches
+   * its band.
+   */
+  nightColor: string;
   /**
    * The grade's own hue, dark enough to read as text on the white badge its map label sits
    * on: 4.5:1 or more, measured on the night map, where the badge's slight translucency
@@ -69,6 +79,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Hiking',
     note: 'Well-made path, gentle ground, no exposure.',
     color: '#2c7fb8',
+    nightColor: '#5eb3e4',
     labelColor: '#1f6a99',
   },
   {
@@ -77,6 +88,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Mountain hiking',
     note: 'Continuous path, steeper ground in places.',
     color: '#3f9e4d',
+    nightColor: '#5fd07a',
     labelColor: '#2a7636',
   },
   {
@@ -85,6 +97,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Demanding mountain hiking',
     note: 'Exposed sections, short scrambles, sometimes cabled.',
     color: '#d9a125',
+    nightColor: '#f0c14b',
     labelColor: '#866200',
   },
   {
@@ -93,6 +106,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Alpine hiking',
     note: 'Intermittent path, hands needed, sustained exposure.',
     color: '#e8590c',
+    nightColor: '#ff8b4d',
     labelColor: '#b0450a',
   },
   {
@@ -101,6 +115,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Demanding alpine hiking',
     note: 'Often trackless, scrambling, possible glacier or snow.',
     color: '#c92a2a',
+    nightColor: '#ff6b6b',
     labelColor: '#c02828',
   },
   {
@@ -109,6 +124,7 @@ export const SAC_GRADES: readonly SacGradeInfo[] = [
     label: 'Difficult alpine hiking',
     note: 'Mostly trackless, climbing to grade II, very exposed, rarely marked.',
     color: '#7b2d8b',
+    nightColor: '#ca82d9',
     labelColor: '#7b2d8b',
   },
 ];
@@ -131,7 +147,7 @@ export function sacCssColor(grade: number): string {
 }
 
 /** `['match', ['get','t'], 1, colour, …, fallback]` — the ramp as a style expression. */
-function colorExpression(which: 'color' | 'labelColor' = 'color'): unknown {
+function colorExpression(which: 'color' | 'nightColor' | 'labelColor'): unknown {
   return [
     'match',
     ['get', 't'],
@@ -168,7 +184,8 @@ export function addSacLayers(
     minzoom,
     beforeBand,
     beforeLabels,
-  }: { minzoom: number; beforeBand?: string; beforeLabels?: string },
+    theme,
+  }: { minzoom: number; beforeBand?: string; beforeLabels?: string; theme: Theme },
 ): void {
   map.addLayer(
     {
@@ -179,7 +196,7 @@ export function addSacLayers(
       minzoom,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': colorExpression() as never,
+        'line-color': colorExpression(theme === 'dark' ? 'nightColor' : 'color') as never,
         // Wider than the path and its casing, so the grade reads as a halo around the
         // path rather than as a second path beside it — and no wider. At 4-12 px it was
         // the widest thing on a graded path from z14, and the path became a broad orange

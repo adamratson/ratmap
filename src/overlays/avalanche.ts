@@ -1,4 +1,5 @@
 import type { Map as MLMap, SourceSpecification } from 'maplibre-gl';
+import type { Theme } from '../ui/theme';
 
 // Avalanche **terrain** — Phase 4.6, plans/avalanche-terrain.md.
 //
@@ -52,8 +53,22 @@ export interface SlopeClass {
   to: number | null;
   label: string;
   note: string;
+  /** The day map's colour, drawn at {@link DAY_OPACITY}. */
   color: string;
+  /**
+   * The night map's: the dark sheet's lighter swatch (--avalanche-c* in style.css) with a
+   * strength of its own, drawn as it is. The day ramp at half strength on graphite ran
+   * backwards: 25–29° came out a bright olive at 4.5:1 and 40–44° a plum at 1.4, so the
+   * gentlest class was the loudest thing on a mountain at night (2026-12-11). Each class
+   * now reads stronger than the one below it — 1.3, 1.7, 2.2, 2.5:1, and 45°+ 2.4 in its
+   * own blue — and contours (2.0:1 or more for the 50 m lines) and paths (2.5 or more)
+   * still read through every class.
+   */
+  nightColor: string;
 }
+
+/** The day ramp's strength: half, so the ground reads through it. */
+const DAY_OPACITY = 0.5;
 
 /**
  * The slope classes, and the colours the map draws them in.
@@ -81,6 +96,7 @@ export const SLOPE_CLASSES: readonly SlopeClass[] = [
     label: '25–29°',
     note: 'Release uncommon. Runout zones and terrain traps.',
     color: '#ffeb82',
+    nightColor: 'rgba(242, 220, 99, 0.12)',
   },
   {
     from: 30,
@@ -88,6 +104,7 @@ export const SLOPE_CLASSES: readonly SlopeClass[] = [
     label: '30–34°',
     note: 'Slab release becomes common.',
     color: '#fab03c',
+    nightColor: 'rgba(247, 176, 78, 0.25)',
   },
   {
     from: 35,
@@ -95,6 +112,7 @@ export const SLOPE_CLASSES: readonly SlopeClass[] = [
     label: '35–39°',
     note: 'Where most slab avalanches release.',
     color: '#e25028',
+    nightColor: 'rgba(255, 122, 88, 0.43)',
   },
   {
     from: 40,
@@ -102,6 +120,7 @@ export const SLOPE_CLASSES: readonly SlopeClass[] = [
     label: '40–44°',
     note: 'Frequent, smaller, more often loose snow than slab.',
     color: '#962878',
+    nightColor: 'rgba(214, 112, 184, 0.52)',
   },
   {
     from: 45,
@@ -109,6 +128,7 @@ export const SLOPE_CLASSES: readonly SlopeClass[] = [
     label: '45°+',
     note: 'Sluffs continuously and rarely builds slabs.',
     color: '#3c5ac8',
+    nightColor: 'rgba(127, 151, 238, 0.46)',
   },
 ];
 
@@ -213,7 +233,7 @@ export function aspectName(octant: number): string | null {
  * next band's bottom is where the interpolation happens — invisible, because stored values
  * are integers and can never land inside it.
  */
-export function avalancheColorRamp(): unknown {
+export function avalancheColorRamp(theme: Theme): unknown {
   const stops: unknown[] = [
     // Everything below the floor is transparent, so the map shows through unchanged.
     0,
@@ -222,8 +242,9 @@ export function avalancheColorRamp(): unknown {
     'rgba(0,0,0,0)',
   ];
   for (const entry of SLOPE_CLASSES) {
-    stops.push(entry.from, entry.color);
-    stops.push(entry.to === null ? 90 : entry.to - 0.01, entry.color);
+    const color = theme === 'dark' ? entry.nightColor : entry.color;
+    stops.push(entry.from, color);
+    stops.push(entry.to === null ? 90 : entry.to - 0.01, color);
   }
   return ['interpolate', ['linear'], ['elevation'], ...stops];
 }
@@ -250,7 +271,8 @@ export function avalancheLayerId(sourceId: string): string {
 export function addAvalancheLayer(
   map: MLMap,
   sourceId: string,
-  { minzoom, maxzoom, before }: {
+  { minzoom, maxzoom, before, theme }: {
+    theme: Theme;
     minzoom: number;
     /** The archive's own top zoom, from the manifest — where `nearest` takes over. */
     maxzoom: number;
@@ -265,11 +287,12 @@ export function addAvalancheLayer(
       minzoom,
       layout: { visibility: 'none' },
       paint: {
-        'color-relief-color': avalancheColorRamp() as never,
+        'color-relief-color': avalancheColorRamp(theme) as never,
         // Translucent: this annotates the ground, it does not replace it. Contours and
         // the path network have to stay readable underneath, because the decision the
         // layer supports is "does my route cross this", not "look at the pretty slope".
-        'color-relief-opacity': 0.5,
+        // At night the strength is in each class's own colour (nightColor), not here.
+        'color-relief-opacity': theme === 'dark' ? 1 : DAY_OPACITY,
         // Above the archive's own zoom the data is being stretched, and a smooth gradient
         // across a class boundary is a value that exists in neither cell. Showing the
         // real 30 m grid is the honest rendering — blocky says "this is as much as is

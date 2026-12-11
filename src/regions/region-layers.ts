@@ -692,6 +692,7 @@ function addKindLayers(
     map.addSource(sourceId, avalancheSourceSpec(url, DEM_ATTRIBUTION));
 
     addAvalancheLayer(map, sourceId, {
+      theme,
       minzoom,
       // From the archive, not a constant: the top zoom is latitude-dependent (the build
       // caps it at the DEM's own ~30 m), so hardcoding it here would drift from the
@@ -721,6 +722,7 @@ function addKindLayers(
       minzoom: Math.max(12, minzoom),
       beforeBand: casing ?? beneathLabels(map),
       beforeLabels: beneathLabels(map),
+      theme,
     });
   } else if (kind === 'terrain-features') {
     // Scree, shingle, rock and boulders — OSM ground-surface detail Protomaps does not

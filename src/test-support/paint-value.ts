@@ -68,3 +68,13 @@ export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/** `fg` laid over `bg` at `opacity`, as an opaque CSS colour: what a translucent layer shows. */
+export function blend(fg: string, bg: string, opacity: number): string {
+  const top = styleColor(fg);
+  const under = styleColor(bg);
+  // MapLibre's Color is premultiplied; with an opaque `bg` that is plain RGB.
+  const a = top.a * opacity;
+  const mix = (t: number, u: number) => Math.round(((t / (top.a || 1)) * a + u * (1 - a)) * 255);
+  return `rgb(${mix(top.r, under.r)}, ${mix(top.g, under.g)}, ${mix(top.b, under.b)})`;
+}

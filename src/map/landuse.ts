@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
 import { layers as basemapLayers, type Flavor } from '@protomaps/basemaps';
 import type { Theme } from '../ui/theme';
-import { BUILDING_OUTLINE, ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
+import { BUILDING_OUTLINE, RIVER_INK, ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
 import { PROTOMAPS_HUTS_WATER_KINDS } from '../overlays/huts-water';
 
 /**
@@ -208,7 +208,7 @@ export function ratmapBasemapLayers(
   const poisIndex = generated.findIndex((layer) => layer.id === 'pois');
   if (poisIndex >= 0) generated[poisIndex] = withoutHutsWater(generated[poisIndex]);
   return waterLinesUnderWater(generated).map((layer) =>
-    retuneWater(retuneRoad(layer, theme), theme, flavor.water),
+    retuneWater(retuneRoad(layer, theme), theme),
   );
 }
 
@@ -234,10 +234,11 @@ function waterLinesUnderWater(layers: LayerSpecification[]): LayerSpecification[
 /**
  * Streams and rivers in a blue of their own (STREAM_INK), wide enough to see. A river is
  * also a water polygon from about z14, where a dark line down its middle would read as a
- * channel, so its line fades back to the water colour by z15; a stream has no polygon to
- * fill it and keeps its line.
+ * channel, so its line fades toward the water colour by z15 — to RIVER_INK, half-way,
+ * because plenty of mountain rivers are mapped as a line alone, with no polygon to take
+ * over. A stream has no polygon to fill it and keeps its line.
  */
-function retuneWater(layer: LayerSpecification, theme: Theme, water: string): LayerSpecification {
+function retuneWater(layer: LayerSpecification, theme: Theme): LayerSpecification {
   if (layer.type !== 'line') return layer;
   if (layer.id === 'water_stream') {
     return {
@@ -254,7 +255,7 @@ function retuneWater(layer: LayerSpecification, theme: Theme, water: string): La
       ...layer,
       paint: {
         ...layer.paint,
-        'line-color': ['interpolate', ['linear'], ['zoom'], 13, STREAM_INK[theme], 15, water],
+        'line-color': ['interpolate', ['linear'], ['zoom'], 13, STREAM_INK[theme], 15, RIVER_INK[theme]],
       },
     } as LayerSpecification;
   }

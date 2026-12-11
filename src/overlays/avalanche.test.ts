@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { blend, contrast } from '../test-support/paint-value';
 import {
   AVALANCHE_ENCODING,
   ASPECT_OCTANTS,
@@ -50,7 +51,7 @@ describe('aspect octants', () => {
 });
 
 describe('color-relief ramp', () => {
-  const ramp = avalancheColorRamp() as unknown[];
+  const ramp = avalancheColorRamp('light') as unknown[];
 
   it('is an interpolate expression over elevation', () => {
     // Not cosmetic. MapLibre's _createColorRamp() only reads stops from an Interpolate;
@@ -90,6 +91,38 @@ describe('color-relief ramp', () => {
       const index = ramp.indexOf(top);
       expect(index, `${entry.label} has no closing stop`).toBeGreaterThan(-1);
       expect(ramp[index + 1]).toBe(entry.color);
+    }
+  });
+});
+
+describe('the night ramp', () => {
+  const EARTH = '#161a1f';
+  const ramp = avalancheColorRamp('dark') as unknown[];
+  // Drawn at full layer opacity at night: each class's strength is its own alpha.
+  const shown = (index: number) => blend(SLOPE_CLASSES[index].nightColor, EARTH, 1);
+  const strength = (index: number) => contrast(shown(index), EARTH);
+
+  it('paints the night colours', () => {
+    for (const entry of SLOPE_CLASSES) expect(ramp).toContain(entry.nightColor);
+  });
+
+  it('reads stronger with each class up to 40–44°, the way the day ramp does', () => {
+    // The day ramp on graphite ran backwards: 25–29° at 4.5:1, 40–44° at 1.4.
+    for (let i = 1; i <= 3; i++) {
+      expect([SLOPE_CLASSES[i].label, strength(i) > strength(i - 1)]).toEqual([SLOPE_CLASSES[i].label, true]);
+    }
+    // 45°+ is a different failure mode, not a worse one: as strong as the classes it
+    // follows, not stronger.
+    expect(strength(4)).toBeGreaterThan(strength(2));
+    expect(strength(4)).toBeLessThanOrEqual(strength(3));
+  });
+
+  it('leaves the contours and the paths readable through every class', () => {
+    for (const [index, entry] of SLOPE_CLASSES.entries()) {
+      const ground = shown(index);
+      const indexContour = blend('rgba(222, 172, 122, 0.52)', ground, 1);
+      expect([entry.label, contrast(indexContour, ground) >= 2]).toEqual([entry.label, true]);
+      expect([entry.label, contrast('#d08a6e', ground) >= 2.5]).toEqual([entry.label, true]);
     }
   });
 });

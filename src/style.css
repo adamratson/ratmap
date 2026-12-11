@@ -1213,9 +1213,19 @@ textarea {
 #route-strip {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   width: 100%;
   height: 2rem;
+}
+
+/* The summary: a tap on it brings the panel up. */
+.route-strip-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  height: 100%;
   padding: 0 0.15rem;
   border: 0;
   background: none;
@@ -1223,6 +1233,34 @@ textarea {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* Undo, at the strip's end. Drawn to the strip's height, but its target is the full 44 pt:
+   the strip is short to leave the map room, and a missed Undo is a second wrong edit. */
+.route-strip-undo {
+  position: relative;
+  flex-shrink: 0;
+  height: 1.75rem;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.route-strip-undo::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem -0.25rem;
+}
+
+.route-strip-undo:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 #route-strip[hidden],
@@ -1236,6 +1274,11 @@ textarea {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.route-strip-figures.route-strip-hint {
+  font-family: inherit;
+  color: var(--text-muted);
 }
 
 #route-strip .route-strip-chart {

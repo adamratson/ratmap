@@ -160,7 +160,7 @@ const sheet = new BottomSheet({
 (window as unknown as { __ratmapSheet: BottomSheet }).__ratmapSheet = sheet;
 
 sheet.peek.innerHTML = `
-  <button id="route-strip" type="button" hidden></button>
+  <div id="route-strip" hidden></div>
   <div id="search" role="search">
     <input id="search-input" type="search" placeholder="Search places and summits"
            aria-label="Search places and summits"
@@ -175,10 +175,17 @@ sheet.peek.innerHTML = `
 
 // The route in a line while the sheet is at rest: a tap brings the panel back up. The
 // panel may still be the open view, just dragged down, so the sheet is opened as well.
-const routeStrip = document.querySelector<HTMLButtonElement>('#route-strip')!;
-routeStrip.addEventListener('click', () => {
-  openPlanView();
-  sheet.open('content');
+// Its Undo takes back the last edit without lifting the panel. One listener on the strip,
+// since renderRouteStrip redraws its buttons on every change.
+const routeStrip = document.querySelector<HTMLDivElement>('#route-strip')!;
+routeStrip.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('.route-strip-undo')) {
+    planner.undo();
+  } else if (target?.closest('.route-strip-open')) {
+    openPlanView();
+    sheet.open('content');
+  }
 });
 
 

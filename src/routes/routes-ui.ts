@@ -102,7 +102,13 @@ export function renderRoutePanel(summary: RouteSummary, deps: RoutesUiDeps): voi
  * is a route to sum up.
  */
 export function renderRouteStrip(summary: RouteSummary, strip: HTMLElement): void {
-  const show = (summary.active || summary.following) && summary.waypointCount >= 2;
+  // Undo is the one edit worth having without lifting the panel: a waypoint dropped in the
+  // wrong place is put right from the map, which is where it was dropped (2026-12-11). So
+  // the strip shows from the first point while planning, before there is a route to sum.
+  const editing = summary.active && !summary.following;
+  const show =
+    ((summary.active || summary.following) && summary.waypointCount >= 2) ||
+    (editing && summary.waypointCount >= 1);
   strip.hidden = !show;
   if (!show) {
     strip.replaceChildren();
@@ -117,18 +123,40 @@ export function renderRouteStrip(summary: RouteSummary, strip: HTMLElement): voi
     );
   }
   const figures = el('span', 'route-strip-figures', parts.join(' · '));
-  if (summary.pendingLegs > 0) figures.textContent = `${parts[0]} · working out the route…`;
+  if (summary.waypointCount < 2) {
+    // A sentence, not figures: in the panel's prose type, not the figures' monospace.
+    figures.textContent = 'Start placed: tap the next point';
+    figures.classList.add('route-strip-hint');
+  }
+  else if (summary.pendingLegs > 0) figures.textContent = `${parts[0]} · working out the route…`;
 
   const chart = summary.profile
     ? renderProfileChart(summary.profile, { width: 160, height: 28, currentDistanceM: summary.currentDistanceM })
     : null;
   // Its own class, not the panel chart's: one profile on the page is `.profile-chart`.
   chart?.setAttribute('class', 'route-strip-chart');
-  strip.replaceChildren(figures, ...(chart ? [chart] : []));
-  strip.setAttribute(
+
+  // Two buttons side by side, not one inside the other: a tap on the summary brings the
+  // panel up, a tap on Undo takes the last edit back. main.ts listens on the strip.
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'route-strip-open';
+  open.append(figures, ...(chart ? [chart] : []));
+  open.setAttribute(
     'aria-label',
-    `${summary.following ? 'Following' : 'Planned'} route: ${parts.join(', ')}. Show the route panel`,
+    summary.waypointCount < 2
+      ? 'Route started: one point placed. Show the route panel'
+      : `${summary.following ? 'Following' : 'Planned'} route: ${parts.join(', ')}. Show the route panel`,
   );
+  strip.replaceChildren(open);
+
+  // Not while following: the route is not edited then (RoutePlanner.isEditing).
+  if (editing) {
+    const undo = buttonEl('Undo', () => {});
+    undo.className = 'route-strip-undo';
+    undo.disabled = !summary.canUndo;
+    strip.append(undo);
+  }
 }
 
 /** What the save form held when the panel was last drawn. */

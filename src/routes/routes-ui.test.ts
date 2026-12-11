@@ -891,20 +891,23 @@ describe('the route strip', () => {
     coverage: 1,
   } as unknown as RouteSummary['profile'];
   const strip = (summary: Partial<RouteSummary>) => {
-    const button = document.createElement('button');
-    renderRouteStrip({ ...BASE, ...summary }, button);
-    return button;
+    const element = document.createElement('div');
+    renderRouteStrip({ ...BASE, ...summary }, element);
+    return element;
   };
+  const open = (summary: Partial<RouteSummary>) => strip(summary).querySelector('.route-strip-open')!;
+  const undo = (summary: Partial<RouteSummary>) =>
+    strip(summary).querySelector<HTMLButtonElement>('.route-strip-undo');
 
   it('sums the route up in a line: distance, climb, time, and the shape of the climb', () => {
-    const button = strip({ profile: PROFILE });
-    expect(button.hidden).toBe(false);
-    const figures = button.querySelector('.route-strip-figures')!.textContent!;
+    const element = strip({ profile: PROFILE });
+    expect(element.hidden).toBe(false);
+    const figures = element.querySelector('.route-strip-figures')!.textContent!;
     expect(figures).toContain('8.20 km');
     expect(figures).toContain('↑ 812 m');
     expect(figures.split(' · ')).toHaveLength(3);
-    expect(button.querySelector('svg.route-strip-chart')).not.toBeNull();
-    expect(button.getAttribute('aria-label')).toMatch(/^Planned route: 8\.20 km/);
+    expect(element.querySelector('svg.route-strip-chart')).not.toBeNull();
+    expect(open({ profile: PROFILE }).getAttribute('aria-label')).toMatch(/^Planned route: 8\.20 km/);
   });
 
   it('gives the distance alone until there is a profile, and says when legs are still coming', () => {
@@ -913,9 +916,26 @@ describe('the route strip', () => {
     expect(strip({ pendingLegs: 1 }).textContent).toMatch(/working out the route/);
   });
 
-  it('stays hidden until there is a route to sum up', () => {
-    expect(strip({ waypointCount: 1 }).hidden).toBe(true);
+  it('stays hidden until there is a route, or while planning a first point', () => {
+    expect(strip({ waypointCount: 0 }).hidden).toBe(true);
     expect(strip({ active: false }).hidden).toBe(true);
     expect(strip({ active: false, following: true }).hidden).toBe(false);
+    // One point down: nothing to sum yet, but it can be taken back from here.
+    expect(strip({ waypointCount: 1 }).hidden).toBe(false);
+    expect(strip({ waypointCount: 1 }).textContent).toMatch(/tap the next point/);
+    expect(strip({ active: false, following: true, waypointCount: 1 }).hidden).toBe(true);
+  });
+
+  it('offers Undo while planning, beside the summary rather than inside it', () => {
+    const button = undo({})!;
+    expect(button.textContent).toBe('Undo');
+    expect(button.disabled).toBe(false);
+    expect(button.closest('.route-strip-open')).toBeNull();
+    expect(undo({ canUndo: false })!.disabled).toBe(true);
+  });
+
+  it('offers no Undo while following, when the route is not edited', () => {
+    expect(undo({ following: true })).toBeNull();
   });
 });
+

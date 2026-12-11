@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderRoutePanel, renderRouteStrip, renderRoutesSheet } from './routes-ui';
+import { DEFAULT_RUN_PACE_S_PER_KM, setRunPace } from './activity';
 import { summariseAvalancheTerrain } from './avalanche-sampler';
 import { pathLengthMetres } from './geo';
 import type { LngLat } from './geo';
@@ -480,6 +481,90 @@ describe('Naismith time in the panel', () => {
     const strip = document.createElement('div');
     renderRouteStrip({ ...BASE, profile, activity: 'running' }, strip);
     expect(strip.textContent).toContain('1 hr 55 min');
+  });
+});
+
+describe('the running pace field', () => {
+  afterEach(() => setRunPace(DEFAULT_RUN_PACE_S_PER_KM));
+
+  const profile = { points: [], ascentM: 1300, descentM: 20, minEle: 20, maxEle: 1345, coverage: 1 };
+  const runTime = (panel: HTMLElement) =>
+    [...panel.querySelectorAll('.route-stat')]
+      .find((n) => n.querySelector('dt')!.textContent === 'Run time')!
+      .querySelector('dd')!.textContent;
+
+  function plannerFor(summary: Partial<RouteSummary>) {
+    const container = document.createElement('div');
+    const onStatus = vi.fn();
+    const d = {
+      ...deps(container),
+      onStatus,
+      planner: { summary: () => ({ ...BASE, ...summary }) } as unknown as RoutePlanner,
+    };
+    renderRoutePanel({ ...BASE, ...summary }, d);
+    return { container, onStatus };
+  }
+
+  it('shows only for a run', () => {
+    expect(render({ activity: 'running' }).querySelector('.route-pace input')).not.toBeNull();
+    expect(render({ activity: 'walking' }).querySelector('.route-pace')).toBeNull();
+    expect(render({ activity: 'cycling' }).querySelector('.route-pace')).toBeNull();
+  });
+
+  it('shows the pace set, per km', () => {
+    const panel = render({ activity: 'running' });
+    expect(panel.querySelector<HTMLInputElement>('.route-pace input')!.value).toBe('6:00');
+    expect(panel.querySelector('.route-pace-unit')!.textContent).toBe('/km');
+  });
+
+  it('works the run time out again from a pace typed in', () => {
+    const { container } = plannerFor({ activity: 'running', profile });
+    expect(runTime(container)).toBe('1 hr 55 min');
+
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.value = '5:00';
+    input.dispatchEvent(new Event('change'));
+
+    // (8200 m + 1300 m × 8.33) at 5:00 /km = 95 min.
+    expect(runTime(container)).toBe('1 hr 35 min');
+    expect(container.querySelector<HTMLInputElement>('.route-pace input')!.value).toBe('5:00');
+  });
+
+  it('puts the pace back and says how to write one when it cannot read it', () => {
+    const { container, onStatus } = plannerFor({ activity: 'running', profile });
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.value = '5.5';
+    input.dispatchEvent(new Event('change'));
+
+    expect(onStatus).toHaveBeenCalledWith(expect.stringMatching(/like 6:00/), 'warn');
+    expect(input.value).toBe('6:00');
+    expect(runTime(container)).toBe('1 hr 55 min');
+  });
+
+  it('writes an entered pace back the way a pace is written', () => {
+    const { container } = plannerFor({ activity: 'running', profile });
+    document.body.append(container);
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.focus();
+    input.value = '5.15';
+    input.dispatchEvent(new Event('change'));
+    expect(container.querySelector<HTMLInputElement>('.route-pace input')!.value).toBe('5:15');
+    container.remove();
+  });
+
+  it('keeps a pace half typed when a GPS fix redraws the panel', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    renderRoutePanel({ ...BASE, activity: 'running' }, deps(container));
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.focus();
+    input.value = '5:4';
+
+    renderRoutePanel({ ...BASE, activity: 'running' }, deps(container));
+    const redrawn = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    expect(redrawn.value).toBe('5:4');
+    expect(document.activeElement).toBe(redrawn);
+    container.remove();
   });
 });
 

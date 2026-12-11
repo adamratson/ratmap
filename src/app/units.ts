@@ -25,7 +25,7 @@ const ANGLE_KEY = 'ratmap.angle-units';
 export const MILS_PER_CIRCLE = 6400;
 
 const METRES_PER_FOOT = 0.3048;
-const METRES_PER_MILE = 1609.344;
+export const METRES_PER_MILE = 1609.344;
 /** Below this a distance is said in feet: a tenth of a mile, 528 ft. */
 const FEET_BELOW_M = METRES_PER_MILE / 10;
 

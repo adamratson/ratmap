@@ -1,5 +1,6 @@
 import { NAISMITH_CLIMB_M_PER_HR, NAISMITH_FLAT_M_PER_HR, naismithSeconds } from './naismith';
 import type { Costing } from './path-graph';
+import { distanceUnits, METRES_PER_MILE, type DistanceUnits } from '../app/units';
 
 // How a route is to be travelled: on foot at a walk, on foot at a run, or by bike. Two
 // things follow from it — which network the router prefers, and how long the route is
@@ -13,9 +14,11 @@ import type { Costing } from './path-graph';
 // See https://en.wikipedia.org/wiki/Naismith%27s_rule and Scarf (2007), "Route choice in
 // mountain navigation, Naismith's rule, and the equivalence of distance and climb".
 //
-// The flat speeds are planning defaults with the same status as Naismith's 5 km/h: a fit
-// person, a dry day, no stops. Descent is not in the rule, which on a bike makes it
-// pessimistic on the way down — said in the panel rather than modelled.
+// The flat speeds for walking and cycling are planning defaults with the same status as
+// Naismith's 5 km/h: a fit person, a dry day, no stops. Running's is the runner's own pace,
+// set in the panel (below): runners know theirs, and it varies by a factor of two between
+// them. Descent is not in the rule, which on a bike makes it pessimistic on the way down —
+// said in the panel rather than modelled.
 
 export type Activity = 'walking' | 'running' | 'cycling';
 
@@ -27,44 +30,47 @@ export const CLIMB_EQUIVALENCE = NAISMITH_FLAT_M_PER_HR / NAISMITH_CLIMB_M_PER_H
 interface ActivityInfo {
   /** The control's label. */
   label: string;
-  /** Speed on the flat, metres per hour. */
-  flatMPerHr: number;
   /** Which network weighting the router uses. Walking and running share the paths. */
   costing: Costing;
   /** What the time figure is called in the panel. */
   timeLabel: string;
-  /** What the figure assumes, for its tooltip. */
-  timeNote: string;
+}
+
+const CLIMB_NOTE = 'plus Naismith’s allowance for climb (100 m up as long as 833 m along)';
+
+/** Speed on the flat, metres per hour. Running's is the pace set, read when asked. */
+function flatMPerHr(activity: Activity): number {
+  if (activity === 'running') return 3_600_000 / runPace();
+  return activity === 'cycling' ? 15_000 : NAISMITH_FLAT_M_PER_HR;
+}
+
+/** What an activity's time assumes, for the figure's tooltip. */
+export function timeNote(activity: Activity): string {
+  switch (activity) {
+    case 'walking':
+      return '5 km/h plus an hour per 600 m climbed. No stops, weather or rough ground.';
+    case 'running':
+      return `${formatPace(runPace())} ${paceUnit()} on the flat, ${CLIMB_NOTE}. No stops, weather or rough ground.`;
+    case 'cycling':
+      return `15 km/h on the flat, ${CLIMB_NOTE}. Descents are not counted as faster. No stops, weather or pushing.`;
+  }
 }
 
 const INFO: Record<Activity, ActivityInfo> = {
   walking: {
     label: 'Walk',
-    flatMPerHr: NAISMITH_FLAT_M_PER_HR,
     costing: 'foot',
     // The rule's own name: it reads as a rule of thumb rather than "the time".
     timeLabel: 'Naismith',
-    timeNote: '5 km/h plus an hour per 600 m climbed. No stops, weather or rough ground.',
   },
-  running: {
-    label: 'Run',
-    // 6 min/km. Over the Ben Nevis Race course (14 km, 1340 m up) this gives 2 hr 30 min,
-    // which is a mid-field finish — the right kind of optimistic for a planning figure.
-    flatMPerHr: 10_000,
-    costing: 'foot',
-    timeLabel: 'Run time',
-    timeNote:
-      '10 km/h on the flat, plus Naismith’s allowance for climb (100 m up as long as 833 m along). No stops, weather or rough ground.',
-  },
+  running: { label: 'Run', costing: 'foot', timeLabel: 'Run time' },
   cycling: {
     label: 'Cycle',
-    // Between a road bike on lanes and a mountain bike on tracks, which is what a route
-    // here mixes. At Naismith's ratio a steady 6% climb comes out at about 600 m an hour.
-    flatMPerHr: 15_000,
+    // 15 km/h on the flat: between a road bike on lanes and a mountain bike on tracks,
+    // which is what a route here mixes. At Naismith's ratio a steady 6% climb comes out
+    // at about 600 m an hour.
     costing: 'bicycle',
     timeLabel: 'Ride time',
-    timeNote:
-      '15 km/h on the flat, plus Naismith’s allowance for climb (100 m up as long as 833 m along). Descents are not counted as faster. No stops, weather or pushing.',
   },
 };
 
@@ -87,5 +93,110 @@ export function travelSeconds(activity: Activity, distanceM: number, ascentM: nu
   if (activity === 'walking') return naismithSeconds(distanceM, ascentM);
   if (!Number.isFinite(distanceM) || !Number.isFinite(ascentM)) return NaN;
   const equivalentM = Math.max(0, distanceM) + Math.max(0, ascentM) * CLIMB_EQUIVALENCE;
-  return (equivalentM / INFO[activity].flatMPerHr) * 3600;
+  return (equivalentM / flatMPerHr(activity)) * 3600;
+}
+
+// --- Running pace ----------------------------------------------------------------------
+//
+// One per device, not per route: it is the runner's, and the same runner plans many
+// routes. Kept in seconds per kilometre whatever the units, and shown and typed in the
+// units set (app/units.ts) — per mile in imperial.
+//
+// It is the pace *on the flat*. The climb is added on top at Naismith's rate, as for the
+// other two, so an average pace from hilly runs would count the hills twice; the field
+// says "on the flat" for that reason.
+
+const PACE_KEY = 'ratmap.run-pace';
+
+/** 6:00 /km, 10 km/h. Over the Ben Nevis Race course (14 km, 1340 m up) that is 2 hr 30 min, a mid-field finish. */
+export const DEFAULT_RUN_PACE_S_PER_KM = 360;
+
+/**
+ * The paces the field accepts, seconds per km: 2:30 /km (faster than the marathon world
+ * record) to 15:00 /km (4 km/h, a walk). Outside that it is a typo, most often a pace per
+ * mile typed as one per km or the reverse, and a run time from it would mislead.
+ */
+export const RUN_PACE_RANGE_S_PER_KM = [150, 900] as const;
+
+function readRunPace(): number {
+  try {
+    const stored = Number(globalThis.localStorage?.getItem(PACE_KEY));
+    return inPaceRange(stored) ? stored : DEFAULT_RUN_PACE_S_PER_KM;
+  } catch {
+    return DEFAULT_RUN_PACE_S_PER_KM;
+  }
+}
+
+function inPaceRange(secondsPerKm: number): boolean {
+  return (
+    Number.isFinite(secondsPerKm) &&
+    secondsPerKm >= RUN_PACE_RANGE_S_PER_KM[0] &&
+    secondsPerKm <= RUN_PACE_RANGE_S_PER_KM[1]
+  );
+}
+
+let runPaceSPerKm = readRunPace();
+const paceListeners = new Set<() => void>();
+
+/** The running pace on the flat, seconds per kilometre. */
+export function runPace(): number {
+  return runPaceSPerKm;
+}
+
+/** Set the running pace, seconds per km. False, and nothing changed, outside the range. */
+export function setRunPace(secondsPerKm: number): boolean {
+  if (!inPaceRange(secondsPerKm)) return false;
+  if (secondsPerKm === runPaceSPerKm) return true;
+  runPaceSPerKm = secondsPerKm;
+  try {
+    globalThis.localStorage?.setItem(PACE_KEY, String(secondsPerKm));
+  } catch {
+    // Not kept past this visit, but in force for it.
+  }
+  for (const listener of paceListeners) listener();
+  return true;
+}
+
+/** Hear about the pace changing, to redraw what shows a run time. Returns what stops listening. */
+export function onRunPaceChange(listener: () => void): () => void {
+  paceListeners.add(listener);
+  return () => paceListeners.delete(listener);
+}
+
+/** Re-read the pace from storage. For tests, which share one module across cases. */
+export function reloadRunPaceForTests(): void {
+  runPaceSPerKm = readRunPace();
+}
+
+function metresPerPaceUnit(units: DistanceUnits): number {
+  return units === 'imperial' ? METRES_PER_MILE : 1000;
+}
+
+/** "/km" or "/mi", as the pace is shown and typed. */
+export function paceUnit(units: DistanceUnits = distanceUnits()): string {
+  return units === 'imperial' ? '/mi' : '/km';
+}
+
+/** A pace per km as it is written in the units set: "5:30", or per mile "8:51". */
+export function formatPace(secondsPerKm: number, units: DistanceUnits = distanceUnits()): string {
+  const total = Math.round((secondsPerKm * metresPerPaceUnit(units)) / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * A typed pace, in the units set, as seconds per km — or null when it is not one, or not
+ * one anybody runs at (see RUN_PACE_RANGE_S_PER_KM).
+ *
+ * Minutes and seconds, as a watch shows them: "5:30". A phone's number pad has no colon,
+ * so "5.30", "5,30", "5'30" and "5 30" mean the same — two figures of seconds, never a
+ * decimal fraction of a minute, which is how runners write a pace and why "5.5" is
+ * refused rather than guessed at. Whole minutes alone are fine: "6".
+ */
+export function parsePace(text: string, units: DistanceUnits = distanceUnits()): number | null {
+  const match = /^\s*(\d{1,2})(?:\s*[:.,'’ ]\s*(\d{2}))?\s*(?:\/?\s*(?:km|mi|mile))?\s*$/i.exec(text);
+  if (!match) return null;
+  const seconds = Number(match[2] ?? 0);
+  if (seconds >= 60) return null;
+  const perKm = ((Number(match[1]) * 60 + seconds) * 1000) / metresPerPaceUnit(units);
+  return inPaceRange(perKm) ? perKm : null;
 }

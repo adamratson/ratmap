@@ -2202,6 +2202,33 @@ textarea {
   margin-top: 0.35rem;
 }
 
+.route-pace {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.route-pace-label {
+  color: var(--text-faint);
+}
+
+.route-pace input {
+  width: 4.5rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.5rem;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .route-stats {
   display: flex;
   flex-wrap: wrap;

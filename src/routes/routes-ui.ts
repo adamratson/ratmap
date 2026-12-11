@@ -1,6 +1,17 @@
 import { formatDistance, type LngLat } from './geo';
 import { formatTravelTime } from './naismith';
-import { ACTIVITIES, activityInfo, parseActivity, travelSeconds } from './activity';
+import {
+  ACTIVITIES,
+  activityInfo,
+  formatPace,
+  paceUnit,
+  parseActivity,
+  parsePace,
+  runPace,
+  setRunPace,
+  timeNote,
+  travelSeconds,
+} from './activity';
 import { formatElevationChange } from './profile';
 import { renderProfileChart } from './profile-chart';
 import { parseRouteFile, toGeoJson, toGpx, type ImportedRoute } from './gpx';
@@ -69,11 +80,17 @@ export function renderRoutePanel(summary: RouteSummary, deps: RoutesUiDeps): voi
       : planSection(summary, planner, deps, onStatus, carried.save),
   );
 
+  // A pace half typed when a fix arrived: the field is drawn afresh with the pace in force,
+  // so what was being typed goes back in over it.
+  const pace = container.querySelector<HTMLInputElement>('.route-pace input');
+  if (pace && carried.pace) pace.value = carried.pace.value;
+
   if (carried.focusKey) {
     const target = container.querySelector<HTMLElement>(`[data-focus-key="${carried.focusKey}"]`);
     target?.focus({ preventScroll: true });
-    if (target instanceof HTMLInputElement && target.type === 'text' && carried.save) {
-      target.setSelectionRange(carried.save.selectionStart, carried.save.selectionEnd);
+    const text = target === pace ? carried.pace : carried.save;
+    if (target instanceof HTMLInputElement && target.type === 'text' && text) {
+      target.setSelectionRange(text.selectionStart, text.selectionEnd);
     }
   }
 }
@@ -122,13 +139,23 @@ interface SaveFormState {
 }
 
 /** Read off the panel about to be replaced — see renderRoutePanel. */
-function carryOver(container: HTMLElement): { save: SaveFormState | null; focusKey: string | null } {
+function carryOver(container: HTMLElement): {
+  save: SaveFormState | null;
+  pace: SaveFormState | null;
+  focusKey: string | null;
+} {
   const input = container.querySelector<HTMLInputElement>('.route-save-form input');
+  const pace = container.querySelector<HTMLInputElement>('.route-pace input');
   const focused = document.activeElement;
+  const state = (field: HTMLInputElement): SaveFormState => ({
+    value: field.value,
+    selectionStart: field.selectionStart,
+    selectionEnd: field.selectionEnd,
+  });
   return {
-    save: input
-      ? { value: input.value, selectionStart: input.selectionStart, selectionEnd: input.selectionEnd }
-      : null,
+    save: input ? state(input) : null,
+    // Only while it is being typed in: otherwise the field shows the pace in force.
+    pace: pace && pace === focused ? state(pace) : null,
     focusKey:
       focused instanceof HTMLElement && container.contains(focused)
         ? (focused.dataset.focusKey ?? null)
@@ -186,7 +213,7 @@ function planSection(
 
   // Above the figures it changes: the time below is worked out for this, and a change to or
   // from cycling routes the line again.
-  section.append(activityPicker(summary, planner));
+  section.append(activityPicker(summary, planner, deps));
   section.append(statsRow(summary));
 
 
@@ -514,7 +541,7 @@ function snapToggle(summary: RouteSummary, planner: RoutePlanner): HTMLElement {
  * of three and always set. The time below follows it, and so does the line, when the
  * change is to or from cycling.
  */
-function activityPicker(summary: RouteSummary, planner: RoutePlanner): HTMLElement {
+function activityPicker(summary: RouteSummary, planner: RoutePlanner, deps: RoutesUiDeps): HTMLElement {
   const block = el('div', 'route-activity');
   const group = el('div', 'segmented');
   group.setAttribute('role', 'radiogroup');
@@ -535,6 +562,8 @@ function activityPicker(summary: RouteSummary, planner: RoutePlanner): HTMLEleme
   }
   block.append(group);
 
+  if (summary.activity === 'running') block.append(paceField(planner, deps));
+
   // What a rider most needs to know and the map cannot say. Same honesty as the SAC
   // coverage line: a route drawn along a footpath looks exactly like one along a bridleway.
   if (summary.activity === 'cycling') {
@@ -547,6 +576,43 @@ function activityPicker(summary: RouteSummary, planner: RoutePlanner): HTMLEleme
     );
   }
   return block;
+}
+
+/**
+ * The runner's own pace on the flat, in the units set: what the run time is worked out
+ * from. Typed as a watch shows it, "5:30"; taken when it is entered (Return, or leaving the
+ * field), not on each keystroke, so "5:" on the way to "5:30" never flashes up a time.
+ */
+function paceField(planner: RoutePlanner, deps: RoutesUiDeps): HTMLElement {
+  const row = el('label', 'route-pace');
+  row.append(el('span', 'route-pace-label', 'Pace on the flat'));
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  // The number pad, with a "." for minutes and seconds: most phone number pads have no ":".
+  input.inputMode = 'decimal';
+  input.autocomplete = 'off';
+  input.value = formatPace(runPace());
+  input.dataset.focusKey = 'run-pace';
+  input.setAttribute('aria-label', `Running pace on the flat, minutes ${paceUnit() === '/mi' ? 'per mile' : 'per kilometre'}`);
+  input.addEventListener('change', () => {
+    const pace = parsePace(input.value);
+    if (pace === null) {
+      deps.onStatus(`Enter a pace in minutes and seconds ${paceUnit()}, like ${formatPace(runPace())}.`, 'warn');
+      input.value = formatPace(runPace());
+      return;
+    }
+    setRunPace(pace);
+    // Written back as a pace is written, before the redraw carries the field's text over:
+    // "5.15" goes in, "5:15" stays.
+    input.value = formatPace(pace);
+    // Every run time follows: this panel now, the strip and the routes list through
+    // onRunPaceChange.
+    renderRoutePanel(planner.summary(), deps);
+  });
+
+  row.append(input, el('span', 'route-pace-unit', paceUnit()));
+  return row;
 }
 
 function statsRow(summary: RouteSummary): HTMLElement {
@@ -572,7 +638,7 @@ function statsRow(summary: RouteSummary): HTMLElement {
       info.timeLabel,
       formatTravelTime(travelSeconds(summary.activity, summary.distanceM, summary.profile.ascentM)),
     );
-    time.title = info.timeNote;
+    time.title = timeNote(summary.activity);
     stats.append(time);
   }
 

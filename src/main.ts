@@ -530,7 +530,13 @@ const planner = new RoutePlanner({
     // Following is nothing without a position, and only the locate button asked for one:
     // Follow sat on "Waiting for a position fix…" until someone found it. Synchronous with
     // the tap on Follow (or Resume), which iOS needs before it will offer the compass.
-    if (summary.following && !wasFollowing) locationUi.start();
+    //
+    // Recorded before the GPS is started, and the GPS started last. Already watching,
+    // start() reports the fix there is at once, which feeds the planner, which calls back
+    // in here — with the flag still unset that started the GPS again, which reported the
+    // fix again, until the stack ran out. And last, so the re-entrant call's render of the
+    // fix is the one left on screen rather than being overwritten by this older summary.
+    const startGps = summary.following && !wasFollowing;
     wasFollowing = summary.following;
     if (summary.following || summary.waypointCount === 0) status.setCondition('resume-follow', null);
 
@@ -554,6 +560,8 @@ const planner = new RoutePlanner({
       // the user has just dragged it off.
       views.open('plan', (body) => renderRoutePanel(summary, routesUi(body)));
     }
+
+    if (startGps) locationUi.start();
   },
   onStatus: (message, kind) => status.toast(message, { kind }),
 });

@@ -450,6 +450,38 @@ test.describe('route planning', () => {
     ).toBeVisible();
   });
 
+  test('follows a route when the GPS is already watching', async ({ context, page }) => {
+    // Follow with the dot already on: start() reports the fix there is at once, which
+    // re-entered the planner's change handler before it had noted that following began,
+    // which started the GPS again — round until "Maximum call stack size exceeded".
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ longitude: ON_ROUTE_FIX[0], latitude: ON_ROUTE_FIX[1] });
+    await showArea(page, TEST_AREA);
+    await startNewRoute(page);
+
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, ...RIDGE);
+    await expect.poll(async () => (await plannerState(page)).pending).toBe(0);
+
+    // Find yourself first, and wait for the fix, so the watch is live before Follow.
+    await page.locator('#locate-btn').click();
+    await expect(page.locator('#locate-btn')).toHaveClass(/active/);
+    await expect(page.locator('#locate-btn')).not.toHaveClass(/locating/);
+
+    await page.locator('.route-actions button', { hasText: 'Follow' }).click();
+    await expect(page.locator('#chips .chip-mode')).toHaveText('Following');
+    // Fed by the watch's own fix, with no hand-fed position: the figures are there at once.
+    await expect(page.locator('.follow-figures')).toContainText('Remaining');
+    expect(errors.filter((e) => /call stack|Something went wrong/i.test(e))).toEqual([]);
+    await expect(page.getByText(/Something went wrong/)).toHaveCount(0);
+  });
+
   test('plans, profiles and follows a route with the network off', async ({ context, page }) => {
     // The Phase 4 acceptance test, end to end: no engine, no server, and no network at
     // all — only the archives already in OPFS.

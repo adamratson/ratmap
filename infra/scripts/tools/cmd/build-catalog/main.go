@@ -955,6 +955,23 @@ func chooseZoom(est *estimator, source string, zooms []int, b box, maxBytes int6
 // cleanName tidies a Geofabrik name, which carries markup and sometimes just repeats the
 // id. Written out rather than with regexp, whose \s is only ASCII space: a name can hold a
 // no-break space.
+// regionNames replaces Geofabrik's title for an extract where it is not the name the app
+// should show, keyed by Geofabrik id. Geofabrik calls its Ukraine extract "Ukraine (with
+// Crimea)" because it also publishes Crimea under Russia; Crimea is Ukraine, and the
+// region is called Ukraine (2026-12-20).
+var regionNames = map[string]string{
+	"ukraine": "Ukraine",
+}
+
+// regionName is the name a generated region is given: regionNames' where it has one,
+// else cleanName's.
+func regionName(gid string, p *featureProps) string {
+	if name, ok := regionNames[gid]; ok {
+		return name
+	}
+	return cleanName(p)
+}
+
 func cleanName(p *featureProps) string {
 	name := collapseSpaces(strings.TrimSpace(replaceBr(p.Name)))
 	if name == p.ID || strings.Contains(name, "/") {
@@ -1355,7 +1372,7 @@ func buildRegions(idx *index, accepted []string, est *estimator, maxBytes int64,
 		c := cellsBy[gid]
 		primary := boxesBy[gid][0]
 		baseID := safeID(gid)
-		name := cleanName(p)
+		name := regionName(gid, p)
 
 		var used []string
 		for _, b := range c.boxes {
@@ -1571,12 +1588,18 @@ const catalogueComment = "Region definitions for the offline download catalogue.
 	"and nothing gained elsewhere. `avalanche: true` likewise opts a region into the avalanche terrain " +
 	"build (Phase 4.6); it is set for ranges with an avalanche warning service or " +
 	"documented avalanche activity, which is a judgement about winter use rather than " +
-	"about the shape of the ground. `avalancheBbox` [west, south, east, north], inside the bbox, " +
-	"limits that build to the part of a region that holds snow, where most of its bbox never does: " +
+	"about the shape of the ground. `avalancheBbox`, a box [west, south, east, north] or a list of " +
+	"them, inside the bbox, limits that build to the part of a region that holds snow, where most " +
+	"of its bbox never does: " +
 	"Morocco's is every 0.01° cell of ground at 2000 m or higher (Mapterhorn z10, the maximum " +
 	"of each cell), the High Atlas snowpack lying essentially above 2500 m (Tuel et al. 2020), " +
 	"with a 0.1° margin: the Anti-Atlas, High and Middle Atlas and the Rif, and not the Canary " +
-	"Islands, which its bbox also holds and which are Spain's."
+	"Islands, which its bbox also holds and which are Spain's. Ukraine's, by the same method, is " +
+	"two boxes around its ground at 1000 m or higher inside Geofabrik's ukraine.poly: the " +
+	"Carpathians, whose avalanche warnings cover the high mountains of Ivano-Frankivsk and " +
+	"eastern Zakarpattia, with snow measured at 1400-1900 m, and Crimea's mountains (Roman-Kosh, " +
+	"1545 m). Two because one box around both is 1.21 Gpx of the bbox's 1.94, mostly steppe, " +
+	"against 0.09 for the two."
 
 var (
 	cellNameRE  = regexp.MustCompile(`\(\d+\x{00b0}[NS] \d+\x{00b0}[EW]`)

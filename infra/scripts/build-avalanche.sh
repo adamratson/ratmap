@@ -59,6 +59,9 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 echo "Region: $REGION_NAME ($REGION_ID)"
 echo "  bbox: $BBOX"
+if [ "$BOXES" -gt 1 ]; then
+  for i in $(seq 1 "$BOXES"); do v="BOX_${i}_BBOX"; echo "    box $i: ${!v}"; done
+fi
 echo "  zoom $ZMIN-$ZMAX (capped at the DEM's own ~30 m resolution)"
 echo
 
@@ -85,8 +88,21 @@ echo "==> checking the slope maths"
 # build-global.sh's avalanche budget assumes. fetch-dem.sh caps its own at the same figure.
 export GDAL_CACHEMAX=512
 
+# Each box the build covers (catalog's avalancheBoxes: the bbox, or the region's
+# avalancheBbox, one box or several) is fetched, warped and pyramided on its own, in a
+# directory of its own, and every box's levels go to one assembly below. The catalog
+# refuses boxes close enough to make the same tile, so the pyramids never meet.
+LEVELS=""
+for i in $(seq 1 "$BOXES"); do
+BOX_DIR="$WORK_DIR/box-$i"
+mkdir -p "$BOX_DIR"
+v="BOX_${i}_WEST"; BW="${!v}"; v="BOX_${i}_SOUTH"; BS="${!v}"
+v="BOX_${i}_EAST"; BE="${!v}"; v="BOX_${i}_NORTH"; BN="${!v}"
+v="BOX_${i}_TE"; TE="${!v}"
+[ "$BOXES" -gt 1 ] && echo "==> box $i of $BOXES: $BW,$BS,$BE,$BN"
+
 echo "==> fetching DEM"
-"$SCRIPT_DIR/fetch-dem.sh" "$WEST" "$SOUTH" "$EAST" "$NORTH" "$WORK_DIR/clip.tif"
+"$SCRIPT_DIR/fetch-dem.sh" "$BW" "$BS" "$BE" "$BN" "$BOX_DIR/clip.tif"
 
 echo "==> warping to the tile grid"
 # Bilinear here, on *elevation*, before any derivative is taken — resampling the DEM is
@@ -105,7 +121,7 @@ echo "==> warping to the tile grid"
 # region's own artifact covers. Sea is untouched by this: tiles Mapterhorn does not
 # publish come out of fetch-dem.sh as 0 m, which is what sea level is.
 gdalwarp -q -t_srs EPSG:3857 -te $TE -tr "$RES" "$RES" -r bilinear -ot Float32 \
-  -dstnodata nan "$WORK_DIR/clip.tif" "$WORK_DIR/dem.tif"
+  -dstnodata nan "$BOX_DIR/clip.tif" "$BOX_DIR/dem.tif"
 
 # Slope, aspect, and the whole pyramid in one pass. The reduction lives in the encoder,
 # not in `gdal_translate -r max`: GDAL does not implement max reduction and falls back to
@@ -114,12 +130,13 @@ gdalwarp -q -t_srs EPSG:3857 -te $TE -tr "$RES" "$RES" -r bilinear -ot Float32 \
 # and looking entirely normal.
 echo "==> slope, aspect and pyramid"
 "$ENCODE_BIN" \
-  --zmax "$ZMAX" --zmin "$ZMIN" --stats-json "$WORK_DIR/stats.json" \
-  "$WORK_DIR/dem.tif" "$WORK_DIR"
+  --zmax "$ZMAX" --zmin "$ZMIN" --stats-json "$BOX_DIR/stats.json" \
+  "$BOX_DIR/dem.tif" "$BOX_DIR"
+# The warped DEM is the box's largest file and nothing below reads it.
+rm -f "$BOX_DIR/dem.tif" "$BOX_DIR/clip.tif"
 
-LEVELS=""
 for z in $(seq "$ZMIN" "$ZMAX"); do
-  LEVELS="$LEVELS $z:$WORK_DIR/rgb-$z.vrt"
+  LEVELS="$LEVELS $z:$BOX_DIR/rgb-$z.vrt"
 done
 
 # One RGB view per level. B is an all-zero band held for Stage B's runout channel; it is
@@ -127,9 +144,10 @@ done
 # and no arithmetic driver.
 for z in $(seq "$ZMIN" "$ZMAX"); do
   gdal_translate -q -ot Byte -scale 0 255 0 0 \
-    "$WORK_DIR/slope-$z.tif" "$WORK_DIR/zero-$z.tif"
-  gdalbuildvrt -q -separate "$WORK_DIR/rgb-$z.vrt" \
-    "$WORK_DIR/slope-$z.tif" "$WORK_DIR/aspect-$z.tif" "$WORK_DIR/zero-$z.tif"
+    "$BOX_DIR/slope-$z.tif" "$BOX_DIR/zero-$z.tif"
+  gdalbuildvrt -q -separate "$BOX_DIR/rgb-$z.vrt" \
+    "$BOX_DIR/slope-$z.tif" "$BOX_DIR/aspect-$z.tif" "$BOX_DIR/zero-$z.tif"
+done
 done
 
 # Lossless WebP by default: measured 61% of PNG on this region, and assemble-avalanche

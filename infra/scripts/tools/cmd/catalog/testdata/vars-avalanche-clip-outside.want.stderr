@@ -1,1 +1,1 @@
-Region 'clip-outside': "avalancheBbox" must be four numbers [west, south, east, north], west<east and south<north, inside its bbox [-18.1835, 20.4037, -0.9936, 36.0608].
+Region 'clip-outside': "avalancheBbox" must be a box [west, south, east, north], or a list of them, each with west<east and south<north, inside its bbox [-18.1835, 20.4037, -0.9936, 36.0608].

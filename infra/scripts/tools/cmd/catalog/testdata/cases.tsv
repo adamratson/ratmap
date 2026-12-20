@@ -61,3 +61,6 @@ vars-avalanche-clip	region-vars	avalanche	testdata/regions.json	clip	8
 vars-avalanche-clip-outside	region-vars	avalanche	testdata/regions.json	clip-outside	8
 vars-avalanche-clip-bad	region-vars	avalanche	testdata/regions.json	clip-bad	8
 vars-region-clip	region-vars	region	testdata/regions.json	clip
+vars-avalanche-clip-two	region-vars	avalanche	testdata/regions.json	clip-two	8
+vars-avalanche-clip-near	region-vars	avalanche	testdata/regions.json	clip-near	8
+vars-avalanche-clip-empty	region-vars	avalanche	testdata/regions.json	clip-empty	8

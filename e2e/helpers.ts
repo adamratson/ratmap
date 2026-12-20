@@ -341,8 +341,8 @@ export async function saveRouteAs(page: Page, name: string): Promise<void> {
   await page.locator('.route-actions button', { hasText: /^Save$/ }).click();
   await expect(page.locator('.route-status-state')).toHaveText('Saved');
   await page.locator('.route-rename').click();
-  await page.locator('.route-save-form input').fill(name);
-  await page.locator('.route-save-form button').click();
+  await page.locator('.route-name-input').fill(name);
+  await page.locator('.route-name-input').press('Enter');
   await expect(page.locator('.route-rename')).toHaveText(name);
 }
 
@@ -506,6 +506,9 @@ export async function waitForPeak(page: Page): Promise<PeakOnScreen> {
     () => {
       const map = (window as unknown as { __ratmapMap?: MLMap }).__ratmapMap;
       if (!map?.getLayer('peaks-symbol')) return null;
+      // Not while the camera is moving: picking a point centres the map on it, and a summit
+      // found mid-glide is somewhere else by the time the click lands.
+      if (map.isMoving()) return null;
 
       const canvas = map.getCanvas();
       const width = canvas.clientWidth;

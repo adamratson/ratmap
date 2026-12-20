@@ -109,7 +109,11 @@ func run(out, name, boundsArg string, webp bool, jobs int, levels []string) erro
 
 	var all []tile
 	var zooms []int64
-	for _, spec := range levels {
+	// A region with several boxes (catalog's avalancheBoxes) passes a raster per box at
+	// each zoom. The catalog refuses boxes that would make the same tile; this refuses it
+	// too, rather than keep whichever came last.
+	seen := map[[3]int64]bool{}
+	for i, spec := range levels {
 		zText, raster, ok := strings.Cut(spec, ":")
 		if !ok {
 			return fmt.Errorf("level %q is not Z:RASTER", spec)
@@ -118,7 +122,7 @@ func run(out, name, boundsArg string, webp bool, jobs int, levels []string) erro
 		if err != nil {
 			return fmt.Errorf("level %q: %w", spec, err)
 		}
-		levelDB := filepath.Join(work, fmt.Sprintf("l%d.mbtiles", z))
+		levelDB := filepath.Join(work, fmt.Sprintf("l%d-%d.mbtiles", z, i))
 		if err := gdalTranslateMBTiles(raster, levelDB); err != nil {
 			return err
 		}
@@ -132,6 +136,13 @@ func run(out, name, boundsArg string, webp bool, jobs int, levels []string) erro
 		// each other in the merged archive.
 		if len(got) != 1 || got[0] != z {
 			return errFail{fmt.Sprintf("FAIL: raster for z%d tiled as %s; resolution and tile grid disagree", z, intList(got))}
+		}
+		for _, t := range rows {
+			k := [3]int64{t.z, t.x, t.y}
+			if seen[k] {
+				return errFail{fmt.Sprintf("FAIL: two rasters both make tile %d/%d/%d; their boxes are too close to build apart", t.z, t.x, t.y)}
+			}
+			seen[k] = true
 		}
 		fmt.Printf("  z%d: %d tiles\n", z, len(rows))
 		all = append(all, rows...)

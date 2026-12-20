@@ -569,7 +569,26 @@ A8's opt-in gate is for.
    not written, but costs half the time per area; only a smaller box saves that. A slope
    test alone could not choose the box: about half the hamada's tiles hold some ground at
    25° or more. The same run found the false 60° bbox-edge line that `-avalanche-3`
-   removes. Also left out and easy to add: `serbia`,
+   removes.
+
+   **Ukraine clipped to its Carpathians, 2026-12-20:** `[22.25, 47.61, 25.62, 49.41]`,
+   its ground at 1000 m or higher inside Geofabrik's `ukraine.poly` and west of 30°E
+   (Mapterhorn z10, the maximum of each 0.01° cell; highest 2048 m, Hoverla being
+   2061 m), with a 0.1° margin. 0.078 Gpx of its bbox's 1.94, which is 76% flat steppe.
+   Ukraine's avalanche warnings name no height, only the high mountains (високогір'я) of
+   Ivano-Frankivsk and eastern Zakarpattia, with snow measured at 1400-1900 m; 1000 m sits
+   below that. The polygon keeps out Romania's Carpathians, which the bbox also holds.
+   **Crimea's mountains (Roman-Kosh, 1545 m) have a second box,** `[33.79, 44.32, 34.84,
+   45.01]`, by the same rule east of 32°E: in one box with the Carpathians they cost
+   1.21 Gpx, in a box of their own 0.009, so `avalancheBbox` takes a list of boxes, each
+   built on its own and assembled into one archive (build-avalanche.sh). The region is
+   named Ukraine, not Geofabrik's "Ukraine (with Crimea)": Crimea is Ukraine
+   (build-catalog's regionNames). The other large regions were measured the
+   same day and not clipped: their relief is spread across the box (Turkey, Andalucía,
+   Trøndelag, Romania, Østlandet), or what a box would cut is sea (Scotland 82% of its
+   pixels, Iceland 65%, Vestlandet 60%, Nord-Norge 48%), which is the cheapest ground to
+   build, or no rectangle fits the mountains (Sweden: around ground at 700 m or higher,
+   2.42 Gpx of 3.55). Also left out and easy to add: `serbia`,
    `croatia`, `greece`, `wales`, `england-north-west`, the Czech Krkonoše regions
    (`liberecky`, `kralovehradecky`), `finland`, `cyprus`, `faroe-islands`.
 

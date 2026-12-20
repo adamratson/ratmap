@@ -226,40 +226,58 @@ func bbox(r *region) ([]string, [4]float64, error) {
 	return text, f, nil
 }
 
-// avalancheBBox is the box the avalanche build covers: the region's "avalancheBbox" where
-// it sets one, else its bbox. A region whose bbox is mostly ground that never holds snow
-// sets it to the part that does — Morocco's to its mountains, rather than the Sahara as
-// well (regions.json says how it was chosen). It must lie inside the bbox: the app looks
-// tiles up in a region's copy by the region's bbox, so a tile outside it would never be
-// asked for, and inside it a tile the clipped artifact lacks is simply nothing drawn.
-func avalancheBBox(r *region) ([]string, [4]float64, error) {
+// avalancheBoxes is what the avalanche build covers: the region's "avalancheBbox" where
+// it sets one, else its bbox. "avalancheBbox" is a box [west, south, east, north] or a list
+// of them, for a region whose bbox is mostly ground that never holds snow: Morocco's is
+// its mountains rather than the Sahara as well, Ukraine's its Carpathians and Crimea's
+// mountains rather than the steppe between (regions.json says how each was chosen).
+// Each must lie inside the bbox: the app looks tiles up in a region's copy by the
+// region's bbox, so a tile outside it would never be asked for, and inside it a tile the
+// clipped artifact lacks is simply nothing drawn.
+func avalancheBoxes(r *region) ([][]string, [][4]float64, error) {
 	text, b, err := bbox(r)
 	if err != nil {
-		return nil, b, err
+		return nil, nil, err
 	}
 	raw := bytes.TrimSpace(r.fields["avalancheBbox"])
 	if len(raw) == 0 {
-		return text, b, nil
+		return [][]string{text}, [][4]float64{b}, nil
 	}
-	bad := exitMsg(fmt.Sprintf("Region '%s': \"avalancheBbox\" must be four numbers [west, south, east, "+
-		"north], west<east and south<north, inside its bbox [%s].", r.ID, strings.Join(text, ", ")))
-	var nums []json.Number
-	if err := json.Unmarshal(raw, &nums); err != nil || len(nums) != 4 {
-		return nil, b, bad
-	}
-	var a [4]float64
-	at := make([]string, 4)
-	for i, n := range nums {
-		v, err := n.Float64()
-		if err != nil {
-			return nil, b, bad
+	bad := exitMsg(fmt.Sprintf("Region '%s': \"avalancheBbox\" must be a box [west, south, east, north], "+
+		"or a list of them, each with west<east and south<north, inside its bbox [%s].", r.ID, strings.Join(text, ", ")))
+	var list [][]json.Number
+	if raw[0] == '[' && len(bytes.TrimSpace(raw[1:])) > 0 && bytes.TrimSpace(raw[1:])[0] == '[' {
+		if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
+			return nil, nil, bad
 		}
-		a[i], at[i] = v, n.String()
+	} else {
+		var one []json.Number
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return nil, nil, bad
+		}
+		list = [][]json.Number{one}
 	}
-	if !(a[0] < a[2] && a[1] < a[3]) || a[0] < b[0] || a[1] < b[1] || a[2] > b[2] || a[3] > b[3] {
-		return nil, b, bad
+	var texts [][]string
+	var boxes [][4]float64
+	for _, nums := range list {
+		if len(nums) != 4 {
+			return nil, nil, bad
+		}
+		var a [4]float64
+		at := make([]string, 4)
+		for i, n := range nums {
+			v, err := n.Float64()
+			if err != nil {
+				return nil, nil, bad
+			}
+			a[i], at[i] = v, n.String()
+		}
+		if !(a[0] < a[2] && a[1] < a[3]) || a[0] < b[0] || a[1] < b[1] || a[2] > b[2] || a[3] > b[3] {
+			return nil, nil, bad
+		}
+		texts, boxes = append(texts, at), append(boxes, a)
 	}
-	return at, a, nil
+	return texts, boxes, nil
 }
 
 func regionVars(out io.Writer, regions []*region, id string) error {
@@ -372,11 +390,17 @@ const (
 	half      = equator / 2
 )
 
-// avalancheVars is build-avalanche.sh's region maths: the zoom range the DEM supports and
-// the extent snapped to the tile grid at the finest zoom. See build-avalanche.sh for why
-// each number is what it is. The float64() conversions stop Go fusing a multiply into
-// the following add or subtract (FMA, which it may do on arm64), so each operation is
-// rounded on its own and the grid comes out the same on every machine.
+// avalancheVars is build-avalanche.sh's region maths: the zoom range the DEM supports and,
+// for each box the build covers (avalancheBoxes), its extent snapped to the tile grid at
+// the finest zoom. See build-avalanche.sh for why each number is what it is. The float64()
+// conversions stop Go fusing a multiply into the following add or subtract (FMA, which it
+// may do on arm64), so each operation is rounded on its own and the grid comes out the
+// same on every machine.
+//
+// One zoom range for all the boxes: ZMAX is the finest any of them needs, because the app
+// draws an archive up to its header's maxzoom and a box that stopped short would show
+// nothing there rather than overzoom; ZMIN is from the span of all of them together, the
+// region-wide view. BBOX is their union, the archive's bounds.
 func avalancheVars(out io.Writer, regions []*region, id, zminArg string) error {
 	r, err := find(regions, id)
 	if err != nil {
@@ -386,13 +410,14 @@ func avalancheVars(out io.Writer, regions []*region, id, zminArg string) error {
 		return exitMsg(fmt.Sprintf("Region '%s' does not set \"avalanche\": true in regions.json. "+
 			"This artifact is opt-in per region (A8) — add the flag if it is wanted here.", r.ID))
 	}
-	text, b, err := avalancheBBox(r)
+	texts, boxes, err := avalancheBoxes(r)
 	if err != nil {
 		return err
 	}
-	west, south, east, north := b[0], b[1], b[2], b[3]
-	if !(west < east && south < north) {
-		return exitMsg(fmt.Sprintf("Region '%s' has an invalid bbox [%s].", r.ID, strings.Join(text, ", ")))
+	for i, b := range boxes {
+		if !(b[0] < b[2] && b[1] < b[3]) {
+			return exitMsg(fmt.Sprintf("Region '%s' has an invalid bbox [%s].", r.ID, strings.Join(texts[i], ", ")))
+		}
 	}
 	zminIn, err := strconv.Atoi(strings.TrimSpace(zminArg))
 	if err != nil {
@@ -401,12 +426,22 @@ func avalancheVars(out io.Writer, regions []*region, id, zminArg string) error {
 
 	pi := math.Pi
 	degToRad := pi / 180
-	lat := float64((south+north)/2) * degToRad
 
-	zmax := int(math.Ceil(math.Log2(float64(equator*math.Cos(lat)) / (512 * demMetres))))
-	zmax = max(9, min(12, zmax))
+	zmax := 0
+	union := boxes[0]
+	unionText := append([]string(nil), texts[0]...)
+	for i, b := range boxes {
+		lat := float64((b[1]+b[3])/2) * degToRad
+		z := int(math.Ceil(math.Log2(float64(equator*math.Cos(lat)) / (512 * demMetres))))
+		zmax = max(zmax, max(9, min(12, z)))
+		for k := range 4 {
+			if (k < 2 && b[k] < union[k]) || (k >= 2 && b[k] > union[k]) {
+				union[k], unionText[k] = b[k], texts[i][k]
+			}
+		}
+	}
 
-	span := math.Max(east-west, north-south)
+	span := math.Max(union[2]-union[0], union[3]-union[1])
 	zmin := max(zminIn, int(math.Ceil(math.Log2(360/span))))
 	zmin = min(zmin, zmax)
 
@@ -420,32 +455,57 @@ func avalancheVars(out io.Writer, regions []*region, id, zminArg string) error {
 		y := float64(math.Log(t)*half) / pi
 		return x, y, nil
 	}
-	x0, y0, err := toMerc(west, south)
-	if err != nil {
-		return err
-	}
-	x1, y1, err := toMerc(east, north)
-	if err != nil {
-		return err
-	}
 	tile := 2 * half / math.Pow(2, float64(zmax))
 	snap := func(v float64, round func(float64) float64) float64 {
 		return float64(round((v+half)/tile)*tile) - half
 	}
-	ax0, ay0 := snap(x0, math.Floor), snap(y0, math.Floor)
-	ax1, ay1 := snap(x1, math.Ceil), snap(y1, math.Ceil)
+	grids := make([][4]float64, len(boxes))
+	for i, b := range boxes {
+		x0, y0, err := toMerc(b[0], b[1])
+		if err != nil {
+			return err
+		}
+		x1, y1, err := toMerc(b[2], b[3])
+		if err != nil {
+			return err
+		}
+		grids[i] = [4]float64{snap(x0, math.Floor), snap(y0, math.Floor), snap(x1, math.Ceil), snap(y1, math.Ceil)}
+	}
+
+	// Each box is built and pyramided on its own, so two boxes must never make the same
+	// tile: at the coarsest zoom, where tiles are biggest, their tiles must not meet.
+	// Boxes that close are one box.
+	coarse := 2 * half / math.Pow(2, float64(zmin))
+	tiles := func(g [4]float64) [4]int {
+		return [4]int{int(math.Floor((g[0] + half) / coarse)), int(math.Floor((g[1] + half) / coarse)),
+			int(math.Ceil((g[2]+half)/coarse)) - 1, int(math.Ceil((g[3]+half)/coarse)) - 1}
+	}
+	for i := range grids {
+		for j := i + 1; j < len(grids); j++ {
+			a, b := tiles(grids[i]), tiles(grids[j])
+			if a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3] {
+				return exitMsg(fmt.Sprintf("Region '%s': avalancheBbox boxes %d and %d share a z%d tile. "+
+					"Boxes that close must be one box.", r.ID, i+1, j+1, zmin))
+			}
+		}
+	}
 
 	fmt.Fprintf(out, "REGION_NAME=%s\n", shell.Quote(r.Name))
-	fmt.Fprintf(out, "BBOX=%s\n", shell.Quote(strings.Join(text, ",")))
-	for i, k := range []string{"WEST", "SOUTH", "EAST", "NORTH"} {
-		fmt.Fprintf(out, "%s=%s\n", k, text[i])
-	}
+	fmt.Fprintf(out, "BBOX=%s\n", shell.Quote(strings.Join(unionText, ",")))
 	fmt.Fprintf(out, "ZMAX=%d\nZMIN=%d\n", zmax, zmin)
-	// Quoted so `eval` assigns all four numbers to TE; the caller then leaves `$TE`
-	// unquoted so it word-splits back into gdalwarp's four -te arguments.
-	fmt.Fprintf(out, "TE=%s\n", shell.Quote(strings.Join([]string{
-		metres(ax0), metres(ay0), metres(ax1), metres(ay1)}, " ")))
 	fmt.Fprintf(out, "RES=%s\n", metres(2*half/math.Pow(2, float64(zmax))/512))
+	fmt.Fprintf(out, "BOXES=%d\n", len(boxes))
+	for i, g := range grids {
+		n := i + 1
+		fmt.Fprintf(out, "BOX_%d_BBOX=%s\n", n, shell.Quote(strings.Join(texts[i], ",")))
+		for k, name := range []string{"WEST", "SOUTH", "EAST", "NORTH"} {
+			fmt.Fprintf(out, "BOX_%d_%s=%s\n", n, name, texts[i][k])
+		}
+		// Quoted so `eval` assigns all four numbers to TE; the caller then leaves it
+		// unquoted so it word-splits back into gdalwarp's four -te arguments.
+		fmt.Fprintf(out, "BOX_%d_TE=%s\n", n, shell.Quote(strings.Join([]string{
+			metres(g[0]), metres(g[1]), metres(g[2]), metres(g[3])}, " ")))
+	}
 	return nil
 }
 

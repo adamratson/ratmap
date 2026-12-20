@@ -166,3 +166,15 @@ func TestIntList(t *testing.T) {
 	}
 	_ = binary.LittleEndian
 }
+
+// A region of several boxes passes a raster per box at each zoom: tiles from both go into
+// the archive, and two rasters that make the same tile are refused, never one kept.
+func TestSeveralRastersPerZoom(t *testing.T) {
+	dir := t.TempDir()
+	tif := testRaster(t, dir)
+	err := run(filepath.Join(dir, "same.mbtiles"), "x", "0,0,1,1", false, 0, []string{"10:" + tif, "10:" + tif})
+	var fail errFail
+	if !errors.As(err, &fail) || !strings.Contains(fail.msg, "two rasters both make tile 10/") {
+		t.Fatalf("the same raster twice: got %v, want a two-rasters FAIL", err)
+	}
+}

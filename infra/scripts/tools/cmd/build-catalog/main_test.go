@@ -203,3 +203,15 @@ func TestOverridesKeepAvalancheBBox(t *testing.T) {
 		t.Fatalf("written as %s, want it to contain %s", out, want)
 	}
 }
+
+// Geofabrik's title is kept everywhere but where regionNames says otherwise.
+func TestRegionName(t *testing.T) {
+	ua := featureProps{ID: "ukraine", Name: "Ukraine (with Crimea)"}
+	if got := regionName("ukraine", &ua); got != "Ukraine" {
+		t.Errorf("regionName(ukraine) = %q, want Ukraine", got)
+	}
+	ch := featureProps{ID: "switzerland", Name: "Switzerland"}
+	if got := regionName("switzerland", &ch); got != "Switzerland" {
+		t.Errorf("regionName(switzerland) = %q, want Switzerland", got)
+	}
+}

@@ -221,6 +221,27 @@
       "avalanche": true,
       "bbox": [-18.1835, 20.4037, -0.9936, 36.0608],
       "avalancheBbox": [-9.9, 29.6, -3.4]
+    },
+    {
+      "id": "clip-two",
+      "name": "Two boxes",
+      "avalanche": true,
+      "bbox": [22.1326, 44.0086, 40.2381, 52.3865],
+      "avalancheBbox": [[22.25, 47.61, 25.62, 49.41], [33.79, 44.32, 34.84, 45.01]]
+    },
+    {
+      "id": "clip-near",
+      "name": "Two boxes sharing a tile",
+      "avalanche": true,
+      "bbox": [22.1326, 44.0086, 40.2381, 52.3865],
+      "avalancheBbox": [[22.25, 47.61, 23.0, 48.0], [23.05, 47.61, 24.0, 48.0]]
+    },
+    {
+      "id": "clip-empty",
+      "name": "An empty list",
+      "avalanche": true,
+      "bbox": [22.1326, 44.0086, 40.2381, 52.3865],
+      "avalancheBbox": []
     }
   ]
 }

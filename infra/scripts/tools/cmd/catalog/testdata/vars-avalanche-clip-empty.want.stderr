@@ -1,0 +1,1 @@
+Region 'clip-empty': "avalancheBbox" must be a box [west, south, east, north], or a list of them, each with west<east and south<north, inside its bbox [22.1326, 44.0086, 40.2381, 52.3865].

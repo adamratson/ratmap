@@ -162,8 +162,8 @@ test.describe('saved routes', () => {
     // Saving reopens the stored record, so the planner is now editing it rather than a
     // copy — otherwise every rename writes another route with almost the same name.
     await page.locator('.route-rename').click();
-    await page.locator('.route-save-form input').fill('Second name');
-    await page.locator('.route-save-form button', { hasText: 'Rename' }).click();
+    await page.locator('.route-name-input').fill('Second name');
+    await page.locator('.route-name-input').press('Enter');
     await expect(page.locator('.toast.ok', { hasText: 'Saved “Second name”' })).toBeVisible();
 
     await openChip(page, 'Routes');

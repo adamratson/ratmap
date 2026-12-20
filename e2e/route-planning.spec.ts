@@ -282,8 +282,8 @@ test.describe('route planning', () => {
     await page.locator('.route-actions button', { hasText: 'Save' }).click();
     await expect(page.locator('.toast', { hasText: /^Saved “/ })).toBeVisible();
     await page.locator('.toast button', { hasText: 'Rename' }).click();
-    await page.locator('.route-save-form input').fill('Andorra test route');
-    await page.locator('.route-save-form button').click();
+    await page.locator('.route-name-input').fill('Andorra test route');
+    await page.locator('.route-name-input').press('Enter');
 
     await expect(page.locator('.toast', { hasText: 'Saved “Andorra test route”' })).toBeVisible();
     // Reopen from a fresh page: the record has to stand alone (C10), with no in-memory

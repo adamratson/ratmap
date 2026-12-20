@@ -16,4 +16,7 @@ badzoom 1
 clip 1
 clip-outside 1
 clip-bad 1
+clip-two 1
+clip-near 1
+clip-empty 1
 exit 0

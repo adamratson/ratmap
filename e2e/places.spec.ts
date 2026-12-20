@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Map as MLMap } from 'maplibre-gl';
 import {
   clearConditions,
   clearSavedData,
@@ -48,9 +49,21 @@ test.describe('summits and saved places', () => {
     await expect(page.locator('.sheet-hint')).toContainText('right-click anywhere on the map');
 
     // Used once: a point's coordinates, from a right-click on bare map.
+    const view = await page.evaluate(() => {
+      const map = (window as unknown as { __ratmapMap: MLMap }).__ratmapMap;
+      return { center: map.getCenter().toArray() as [number, number], zoom: map.getZoom() };
+    });
     const box = (await page.locator('#map').boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.75, box.y + 80, { button: 'right' });
     await expect(page.locator('#sheet-body')).toHaveAttribute('aria-label', 'Coordinates');
+
+    // Picking a point centres the map on it, which can leave no summit where clickPeak
+    // looks; back to where the summits were.
+    await page.evaluate((v) => {
+      const map = (window as unknown as { __ratmapMap: MLMap }).__ratmapMap;
+      map.stop();
+      map.jumpTo(v);
+    }, view);
 
     await clickPeak(page);
     await expect(page.locator('#sheet-body h2')).toBeVisible();
@@ -107,14 +120,14 @@ test.describe('summits and saved places', () => {
 
     // Its card, as a point picked on the map opens one, under the name it was saved as.
     await expect(page.locator('#sheet-body h2')).toHaveText(peak.name);
-    await expect(page.locator('.sheet-save')).toHaveText('Rename');
+    await expect(page.locator('#sheet-body h2 .place-title')).toHaveText(peak.name);
     await expect(page.locator('.point-marker')).toBeVisible();
 
     // In the middle of the map the sheet leaves showing, not under the sheet.
     await expect.poll(() => pxFromVisibleCentre(page, peak)).toBeLessThan(2);
   });
 
-  test('names a place as it is saved, and renames it from its card', async ({ page }) => {
+  test('names a place as it is saved, and renames it by tapping its name', async ({ page }) => {
     await clickPeak(page);
     await page.locator('.sheet-save').click();
     await page.locator('.place-name-input').fill('Lunch stop');
@@ -123,10 +136,11 @@ test.describe('summits and saved places', () => {
 
     await openChip(page, 'Places');
     await page.locator('.place-goto', { hasText: 'Lunch stop' }).click();
-    await page.locator('.sheet-save', { hasText: 'Rename' }).click();
-    await page.locator('.place-name-input').fill('Second breakfast');
-    await page.locator('.place-name-save').click();
+    await page.locator('#sheet-body h2 .place-title').click();
+    await page.locator('.place-title-input').fill('Second breakfast');
+    await page.locator('.place-title-input').press('Enter');
     await expect(page.locator('#sheet-body h2')).toHaveText('Second breakfast');
+    await expect(page.locator('.toast.ok', { hasText: 'Renamed to “Second breakfast”' })).toBeVisible();
 
     await openChip(page, 'Places');
     await expect(page.locator('.place-goto')).toHaveCount(1);

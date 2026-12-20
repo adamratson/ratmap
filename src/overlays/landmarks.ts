@@ -34,27 +34,27 @@ export const LANDMARK_KINDS: readonly LandmarkKindInfo[] = [
   {
     icon: 'mast',
     label: 'Mast or tower',
-    note: 'Transmitters, radar and lookout towers.',
+    note: '',
   },
   {
     icon: 'trig',
     label: 'Trig point',
-    note: 'Survey pillars and beacons. On a summit, shown as the summit.',
+    note: '',
   },
   {
     icon: 'cairn',
     label: 'Cairn',
-    note: 'Pile of stones marking a top, a path or a junction.',
+    note: '',
   },
   {
     icon: 'turbine',
     label: 'Wind turbine',
-    note: 'Each turbine of a wind farm.',
+    note: '',
   },
   {
     icon: 'lighthouse',
     label: 'Lighthouse',
-    note: 'For the coast path.',
+    note: '',
   },
 ];
 

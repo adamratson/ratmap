@@ -33,6 +33,14 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+/** Tap Save place (or Rename), and keep the name it offers or type another. */
+async function nameAndSave(name?: string): Promise<void> {
+  body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
+  if (name !== undefined) body.querySelector<HTMLInputElement>('.place-name-input')!.value = name;
+  body.querySelector<HTMLButtonElement>('.place-name-save')!.click();
+  await flush();
+}
+
 describe('the summit card', () => {
   it('shows the name, height and position', () => {
     renderPeakSheet(body, { name: 'Ben Nevis', ele: 1345 }, BEN_NEVIS, { status });
@@ -108,19 +116,55 @@ describe('the summit card', () => {
   it('saves the summit itself, with its height, and says so', async () => {
     renderPeakSheet(body, { name: 'Ben Nevis', ele: 1345 }, BEN_NEVIS, { status });
 
-    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
-    await flush();
+    await nameAndSave();
 
     expect(savePlaceMock).toHaveBeenCalledWith({ name: 'Ben Nevis', lng: -5.0036, lat: 56.79685, ele: 1345 });
     expect(status.toast).toHaveBeenCalledWith('Saved “Ben Nevis”');
+  });
+
+  it('asks for a name before saving, offering the summit’s own', async () => {
+    renderPeakSheet(body, { name: 'Ben Nevis', ele: 1345 }, BEN_NEVIS, { status });
+
+    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
+
+    const input = body.querySelector<HTMLInputElement>('.place-name-input')!;
+    expect(input.value).toBe('Ben Nevis');
+    expect(document.activeElement).toBe(input);
+    expect(savePlaceMock).not.toHaveBeenCalled();
+  });
+
+  it('saves under the name typed', async () => {
+    renderPeakSheet(body, { name: 'Ben Nevis', ele: 1345 }, BEN_NEVIS, { status });
+
+    await nameAndSave('  CMD arête start ');
+
+    expect(savePlaceMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'CMD arête start' }));
+    expect(status.toast).toHaveBeenCalledWith('Saved “CMD arête start”');
+    // And the card is back as it was.
+    expect(body.querySelector('.place-name-form')).toBeNull();
+    expect(body.querySelector('.sheet-save')!.closest<HTMLElement>('.sheet-actions')!.hidden).toBe(false);
+  });
+
+  it('keeps the offered name when the field is emptied', async () => {
+    renderPeakSheet(body, { name: 'Ben Nevis' }, BEN_NEVIS, { status });
+    await nameAndSave('   ');
+    expect(savePlaceMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ben Nevis' }));
+  });
+
+  it('saves nothing when naming is cancelled', () => {
+    renderPeakSheet(body, { name: 'Ben Nevis' }, BEN_NEVIS, { status });
+    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
+    body.querySelector<HTMLButtonElement>('.place-name-cancel')!.click();
+
+    expect(body.querySelector('.place-name-form')).toBeNull();
+    expect(savePlaceMock).not.toHaveBeenCalled();
   });
 
   it('reports a failed save as an error, with the reason', async () => {
     savePlaceMock.mockRejectedValue(new Error('quota exceeded'));
     renderPeakSheet(body, { name: 'Ben Nevis' }, BEN_NEVIS, { status });
 
-    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
-    await flush();
+    await nameAndSave();
 
     expect(status.toast).toHaveBeenCalledWith(expect.stringContaining('quota exceeded'), { kind: 'error' });
   });
@@ -192,8 +236,7 @@ describe('the coordinates card', () => {
     renderCoordsSheet(body, BEN_NEVIS, { status, elevation });
     await flush();
 
-    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
-    await flush();
+    await nameAndSave();
 
     expect(savePlaceMock).toHaveBeenCalledWith({
       name: '56.79685, -5.00360',
@@ -207,10 +250,33 @@ describe('the coordinates card', () => {
     renderCoordsSheet(body, BEN_NEVIS, { status, elevation: Promise.resolve(null) });
     await flush();
 
-    body.querySelector<HTMLButtonElement>('.sheet-save')!.click();
-    await flush();
+    await nameAndSave();
 
     expect(savePlaceMock).toHaveBeenCalledWith({ name: '56.79685, -5.00360', lng: -5.0036, lat: 56.79685 });
+  });
+});
+
+describe('a saved place’s card', () => {
+  const HUT = { id: 'p1', name: 'CIC Hut', lng: -5.0036, lat: 56.79685, savedAt: 5 };
+  const elevation = Promise.resolve(680);
+
+  it('is titled with the place’s name, its coordinates beneath', () => {
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+
+    expect(body.querySelector('h2')!.textContent).toBe('CIC Hut');
+    expect(body.querySelector('.sheet-coords')!.textContent).toBe('56.79685, -5.00360');
+  });
+
+  it('renames the same record, rather than saving a second one', async () => {
+    savePlaceMock.mockImplementation(async (place: object) => place);
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+
+    expect(body.querySelector('.sheet-save')!.textContent).toBe('Rename');
+    await nameAndSave('Charles Inglis Clark hut');
+
+    expect(savePlaceMock).toHaveBeenCalledWith({ ...HUT, name: 'Charles Inglis Clark hut' });
+    expect(body.querySelector('h2')!.textContent).toBe('Charles Inglis Clark hut');
+    expect(status.toast).toHaveBeenCalledWith('Renamed to “Charles Inglis Clark hut”');
   });
 });
 

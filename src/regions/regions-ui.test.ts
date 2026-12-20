@@ -1111,3 +1111,81 @@ describe('the Downloaded fold', () => {
     expect(started).toEqual(['arran']);
   });
 });
+
+describe('drawing from the saved catalogue', () => {
+  const SKYE = { ...LOCHABER, id: 'skye', name: 'Isle of Skye', bbox: [-6.8, 57, -5.6, 57.7] } as Region;
+  const saved = { schemaVersion: 1, builtAt: 'a', regions: [LOCHABER] };
+  const rowNames = (container: HTMLElement) =>
+    [...container.querySelectorAll('.region-row .region-name')].map((el) => el.textContent);
+
+  beforeEach(() => {
+    findOrphansMock.mockResolvedValue([]);
+    regionStatusesMock.mockResolvedValue(new Map());
+    loadCachedManifestMock.mockReturnValue(saved);
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.clearAllMocks();
+    loadCachedManifestMock.mockReturnValue(null);
+  });
+
+  it('draws at once, without waiting for the network', async () => {
+    fetchManifestMock.mockReturnValue(new Promise(() => {}));
+
+    const container = await openSheet();
+
+    expect(rowNames(container)).toEqual([LOCHABER.name]);
+    expect(container.querySelector('.regions-hint')!.textContent).not.toMatch(/Loading/);
+    expect(fetchManifestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('redraws when the published catalogue turns out different, without fetching it twice', async () => {
+    let publish!: (manifest: unknown) => void;
+    fetchManifestMock.mockReturnValue(new Promise((resolve) => (publish = resolve)));
+    const container = await openSheet();
+
+    publish({ ...saved, builtAt: 'b', regions: [LOCHABER, SKYE] });
+
+    await vi.waitFor(() => expect(rowNames(container)).toEqual([LOCHABER.name, SKYE.name]));
+    expect(fetchManifestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the sheet alone when the published catalogue is the same', async () => {
+    let publish!: (manifest: unknown) => void;
+    fetchManifestMock.mockReturnValue(new Promise((resolve) => (publish = resolve)));
+    const container = await openSheet();
+    const row = container.querySelector('.region-row');
+
+    publish(structuredClone(saved));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(container.querySelector('.region-row')).toBe(row);
+  });
+
+  it('keeps what was typed in the search box through the redraw', async () => {
+    let publish!: (manifest: unknown) => void;
+    fetchManifestMock.mockReturnValue(new Promise((resolve) => (publish = resolve)));
+    const container = await openSheet();
+    const search = container.querySelector<HTMLInputElement>('.regions-search')!;
+    search.value = 'skye';
+    search.dispatchEvent(new Event('input'));
+
+    publish({ ...saved, builtAt: 'b', regions: [LOCHABER, SKYE] });
+
+    await vi.waitFor(() => expect(rowNames(container)).toEqual([SKYE.name]));
+    expect(container.querySelector<HTMLInputElement>('.regions-search')!.value).toBe('skye');
+  });
+
+  it('does not draw over another view opened while it was fetching', async () => {
+    let publish!: (manifest: unknown) => void;
+    fetchManifestMock.mockReturnValue(new Promise((resolve) => (publish = resolve)));
+    const container = await openSheet();
+    container.innerHTML = '<h2>Ben Nevis</h2>';
+
+    publish({ ...saved, builtAt: 'b', regions: [LOCHABER, SKYE] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(container.innerHTML).toBe('<h2>Ben Nevis</h2>');
+  });
+});

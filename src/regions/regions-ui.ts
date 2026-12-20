@@ -193,42 +193,33 @@ export async function restoreDownloadedRegions(
 }
 
 /**
- * The catalogue to draw the sheet from, and what to tell the user about where it came from.
+ * What to say when the catalogue could not be fetched, given whether there is a saved copy
+ * on the screen instead.
  *
- * Falls back to the copy cached on the phone rather than giving up. This used to hide the
- * search box and return on any failure, leaving an empty sheet with nothing on it — out of
- * signal, that hid the regions already downloaded, so they could not even be deleted; and
- * it swallowed the one error written to be read, the "update the app" of a catalogue newer
- * than this build.
+ * Said rather than swallowed. The sheet used to hide the search box and return on any
+ * failure, leaving it empty — out of signal, that hid the regions already downloaded, so
+ * they could not even be deleted; and it swallowed the one error written to be read, the
+ * "update the app" of a catalogue newer than this build.
  */
-async function loadCatalogue(): Promise<{ manifest: RegionManifest | null; notice: string | null }> {
-  try {
-    return { manifest: await fetchManifest(), notice: null };
-  } catch (err) {
-    const cached = await loadCachedManifest();
-    if (err instanceof CatalogueTooNew) {
-      return {
-        manifest: cached,
-        notice: cached
-          ? 'The region catalogue is newer than this version of ratmap. Showing regions from the last catalogue it could read.'
-          : err.message,
-      };
-    }
-    // A connection too weak to answer in time is not "an operation was aborted".
-    const reason =
-      (err as Error)?.name === 'TimeoutError'
-        ? 'no answer within a few seconds'
-        : ((err as Error)?.message ?? 'unknown error');
-    return cached
-      ? {
-          manifest: cached,
-          notice: `Can’t reach the region catalogue (${reason}). Showing the copy saved on this phone.`,
-        }
-      : {
-          manifest: null,
-          notice: `Can’t reach the region catalogue (${reason}).`,
-        };
+function catalogueFailure(err: unknown, showingSaved: boolean): string {
+  if (err instanceof CatalogueTooNew) {
+    return showingSaved
+      ? 'The region catalogue is newer than this version of ratmap. Showing regions from the last catalogue it could read.'
+      : err.message;
   }
+  // A connection too weak to answer in time is not "an operation was aborted".
+  const reason =
+    (err as Error)?.name === 'TimeoutError'
+      ? 'no answer within a few seconds'
+      : ((err as Error)?.message ?? 'unknown error');
+  return showingSaved
+    ? `Can’t reach the region catalogue (${reason}). Showing the copy saved on this phone.`
+    : `Can’t reach the region catalogue (${reason}).`;
+}
+
+/** The same catalogue, to the byte: nothing to redraw for. */
+function sameCatalogue(a: RegionManifest, b: RegionManifest): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The same region, described by a subset of its artifacts. */
@@ -241,7 +232,19 @@ function withArtifacts(region: Region, artifacts: Region['artifacts']): Region {
   };
 }
 
-export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
+/**
+ * Draw the Maps sheet. From the catalogue saved on the phone at once, when there is one,
+ * while the published one is fetched behind it; the sheet is drawn again only if that
+ * turns out different. It used to wait on the network first, every time it opened — up to
+ * {@link MANIFEST_TIMEOUT_MS} on a weak connection — to draw a list that had almost always
+ * not changed.
+ */
+export function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
+  return drawRegionsSheet(deps, null);
+}
+
+/** @param fresh a catalogue just fetched, to draw without fetching it again. */
+async function drawRegionsSheet(deps: RegionsUiDeps, fresh: RegionManifest | null): Promise<void> {
   const { container, map, registry, onStatus } = deps;
 
   // No close button: the sheet's own chip toggles this view, and dragging the sheet down
@@ -294,20 +297,43 @@ export async function renderRegionsSheet(deps: RegionsUiDeps): Promise<void> {
   // sheet body over in the meantime? Then there is nothing here left to draw into.
   const replaced = (): boolean => !container.contains(list);
 
-  // Up to MANIFEST_TIMEOUT_MS on a weak connection: say something meanwhile.
-  hint.textContent = 'Loading regions…';
-  const catalogue = await loadCatalogue();
-  if (replaced()) return;
-  hint.textContent = '';
-  if (catalogue.notice) {
-    notice.textContent = catalogue.notice;
+  const showNotice = (text: string): void => {
+    notice.textContent = text;
     notice.hidden = false;
-  }
-  const manifest = catalogue.manifest;
+  };
+
+  let manifest = fresh ?? (await loadCachedManifest());
+  if (replaced()) return;
+
   if (!manifest) {
-    // Not the app's own search box, which is never the view's to hide.
-    if (!external) search.hidden = true;
-    return;
+    // Nothing saved yet — a first open — so the published one is all there is to draw.
+    // Up to MANIFEST_TIMEOUT_MS on a weak connection: say something meanwhile.
+    hint.textContent = 'Loading regions…';
+    try {
+      manifest = await fetchManifest();
+    } catch (err) {
+      if (replaced()) return;
+      hint.textContent = '';
+      showNotice(catalogueFailure(err, false));
+      // Not the app's own search box, which is never the view's to hide.
+      if (!external) search.hidden = true;
+      return;
+    }
+    if (replaced()) return;
+    hint.textContent = '';
+  } else if (!fresh) {
+    // Drawn from the saved copy below; the published one is checked behind it. Same or
+    // newer, fetchManifest saves it, so the next open starts from it either way.
+    const saved = manifest;
+    fetchManifest().then(
+      (published) => {
+        if (replaced() || sameCatalogue(saved, published)) return;
+        void drawRegionsSheet(deps, published);
+      },
+      (err: unknown) => {
+        if (!replaced()) showNotice(catalogueFailure(err, true));
+      },
+    );
   }
 
   if (manifest.regions.length === 0) {

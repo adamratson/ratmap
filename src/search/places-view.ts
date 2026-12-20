@@ -1,22 +1,20 @@
-import type { Map as MLMap } from 'maplibre-gl';
 import { formatElevation } from '../overlays/peaks';
 import type { StatusCentre } from '../ui/status';
-import { insetOffset, NO_INSET, type ViewInset } from '../map/view-inset';
 import { deletePlace, listPlaces, savePlace, type SavedPlace } from './saved-places';
 
-// The Places view: every saved place, to fly to or delete.
+// The Places view: every saved place, to open or delete.
 
 export interface PlacesViewDeps {
-  map: MLMap;
   status: Pick<StatusCentre, 'toast'>;
-  /** Called when a place is chosen, before the map moves to it. */
-  onGoTo: () => void;
-  /** What covers the map once onGoTo has run, so the place lands where it can be seen. */
-  viewInset?: () => ViewInset;
+  /**
+   * A place chosen from the list: its card, a pin on it, and the map brought to it — the
+   * same as a point picked on the map, with the place's name on the card.
+   */
+  onSelect(place: SavedPlace): void;
 }
 
 export async function renderPlacesSheet(body: HTMLElement, deps: PlacesViewDeps): Promise<void> {
-  const { map, status } = deps;
+  const { status } = deps;
 
   let places: SavedPlace[];
   try {
@@ -46,16 +44,7 @@ export async function renderPlacesSheet(body: HTMLElement, deps: PlacesViewDeps)
     goto.className = 'place-goto';
     const ele = formatElevation(place.ele);
     goto.textContent = ele ? `${place.name} · ${ele}` : place.name;
-    goto.addEventListener('click', () => {
-      // Out of the way, but still one drag from the list — going to a place is usually
-      // the first of several. First, so the move below centres on the map it leaves.
-      deps.onGoTo();
-      map.easeTo({
-        center: [place.lng, place.lat],
-        zoom: Math.max(map.getZoom(), 10),
-        offset: insetOffset((deps.viewInset ?? (() => NO_INSET))()),
-      });
-    });
+    goto.addEventListener('click', () => deps.onSelect(place));
 
     const remove = document.createElement('button');
     remove.type = 'button';

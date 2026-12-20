@@ -62,6 +62,7 @@ import {
   type RoutesUiDeps,
 } from './routes/routes-ui';
 import { renderPlacesSheet } from './search/places-view';
+import type { SavedPlace } from './search/saved-places';
 import { regionSearchIndexes } from './search/region-indexes';
 import { SearchBox } from './search/search-view';
 import type { SearchResult } from './search/search';
@@ -790,7 +791,10 @@ function onSearchResult(result: SearchResult): void {
  * on top of it was two marks for one place), and a bearing from you to where you already
  * are has nowhere to go.
  */
-function showCoordsSheet(tapped: maplibregl.LngLat, { focus = false, yours = false } = {}): void {
+function showCoordsSheet(
+  tapped: maplibregl.LngLat,
+  { focus = false, yours = false, place }: { focus?: boolean; yours?: boolean; place?: SavedPlace } = {},
+): void {
   // A tap on a repeated world copy reports a longitude past ±180, which the sheet would
   // otherwise show, copy, save and hand to other apps as it stands.
   const lngLat = tapped.wrap();
@@ -809,10 +813,13 @@ function showCoordsSheet(tapped: maplibregl.LngLat, { focus = false, yours = fal
           : {
               bearing: cardBearing(
                 lngLat,
-                gridReference(lngLat.lng, lngLat.lat)?.text ?? `${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`,
+                place?.name ??
+                  gridReference(lngLat.lng, lngLat.lat)?.text ??
+                  `${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`,
               ),
             }),
         ...(avalanche ? { avalanche } : {}),
+        ...(place ? { place } : {}),
       }),
     { focus },
   );
@@ -942,7 +949,22 @@ async function openRoutesView(): Promise<void> {
 
 async function openPlacesView(): Promise<void> {
   views.open('places', () => {});
-  await renderPlacesSheet(sheet.body, { map, status, onGoTo: () => sheet.collapse(), viewInset });
+  await renderPlacesSheet(sheet.body, { status, onSelect: selectPlace });
+}
+
+/**
+ * A saved place opened from the list: its card and pin, and the map brought to it, as a
+ * point picked on the map is. Zoomed in to at least 10 on the way: a place in another
+ * region seen from the country view would otherwise be a pin in a blur.
+ */
+function selectPlace(place: SavedPlace): void {
+  const lngLat = new maplibregl.LngLat(place.lng, place.lat);
+  showCoordsSheet(lngLat, { place });
+  map.easeTo({
+    center: lngLat,
+    zoom: Math.max(map.getZoom(), 10),
+    offset: insetOffset(viewInset()),
+  });
 }
 
 // --- Search (C9: local FTS5, no geocoding API) --------------------------------------

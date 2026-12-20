@@ -79,6 +79,13 @@ async function publishIndex(page: Page): Promise<void> {
 }
 
 test.describe('search across downloaded regions', () => {
+  // The Maps sheet checks the published catalogue behind the saved copy it draws from, so
+  // a test can end with that check still under way — and the route above then fetching
+  // for a page that has gone, which fails the test that has already passed.
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test.beforeEach(async ({ context, page }) => {
     await simulateInstalledPwa(context);
     await publishIndex(page);

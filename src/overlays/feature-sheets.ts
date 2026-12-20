@@ -17,7 +17,7 @@ import { gridReference } from '../location/grid-ref';
 import { formatBearing, type BearingToPoint } from '../location/bearing';
 import { formatDistance } from '../routes/geo';
 import type { StatusCentre } from '../ui/status';
-import { savePlace } from '../search/saved-places';
+import { savePlace, type SavedPlace } from '../search/saved-places';
 
 // The detail cards for something tapped on the map — a summit, a graded path, a bare
 // point — and the summit tooltip a mouse gets before it taps. Each renders into the sheet
@@ -150,17 +150,79 @@ export function renderPeakSheet(
   if (route) renderRouteActions(body.querySelector<HTMLElement>('.sheet-route')!, route);
   if (bearing) renderBearing(body.querySelector<HTMLElement>('.sheet-bearing')!, bearing);
 
-  body.querySelector('.sheet-save')!.addEventListener('click', () => {
-    void savePlace({
-      name,
-      lng: lngLat.lng,
-      lat: lngLat.lat,
-      ...(typeof peak.ele === 'number' ? { ele: peak.ele } : {}),
-    })
-      .then(() => status.toast(`Saved “${name}”`))
-      .catch((err: Error) =>
-        status.toast(`Could not save “${name}”: ${err.message}`, { kind: 'error' }),
-      );
+  askForName(body.querySelector<HTMLButtonElement>('.sheet-save')!, {
+    suggested: name,
+    submitLabel: 'Save',
+    save: (chosen) =>
+      savePlace({
+        name: chosen,
+        lng: lngLat.lng,
+        lat: lngLat.lat,
+        ...(typeof peak.ele === 'number' ? { ele: peak.ele } : {}),
+      })
+        .then(() => status.toast(`Saved “${chosen}”`))
+        .catch((err: Error) =>
+          status.toast(`Could not save “${chosen}”: ${err.message}`, { kind: 'error' }),
+        ),
+  });
+}
+
+/**
+ * Name a place before it is kept: the button gives way to a name field, filled with what
+ * the card would have called it and selected, so typing replaces it and Return keeps it.
+ *
+ * Asked every time rather than only for a bare point. A summit's OSM name is usually
+ * right, but "Ben Nevis — CMD arête start" is the kind of name worth having, and a
+ * suggestion that is one tap from kept costs a summit almost nothing.
+ */
+function askForName(
+  button: HTMLButtonElement,
+  {
+    suggested,
+    submitLabel,
+    save,
+  }: { suggested: string; submitLabel: string; save(name: string): Promise<unknown> },
+): void {
+  button.addEventListener('click', () => {
+    const row = button.closest<HTMLElement>('.sheet-actions')!;
+    const form = document.createElement('form');
+    form.className = 'place-name-form';
+    form.innerHTML = `
+      <label class="place-name-label">Name
+        <input class="place-name-input" type="text" autocomplete="off" enterkeyhint="done" maxlength="120">
+      </label>
+      <div class="sheet-actions">
+        <button class="place-name-save" type="submit"></button>
+        <button class="place-name-cancel secondary" type="button">Cancel</button>
+      </div>
+    `;
+    const input = form.querySelector<HTMLInputElement>('input')!;
+    input.value = suggested;
+    form.querySelector('.place-name-save')!.textContent = submitLabel;
+
+    const close = (): void => {
+      form.remove();
+      row.hidden = false;
+      button.focus();
+    };
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      // Emptied and kept: the suggestion, rather than a place with no name to find it by.
+      const chosen = input.value.trim() || suggested;
+      void save(chosen).finally(close);
+    });
+    form.querySelector('.place-name-cancel')!.addEventListener('click', close);
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        close();
+      }
+    });
+
+    row.hidden = true;
+    row.after(form);
+    input.focus();
+    input.select();
   });
 }
 
@@ -213,32 +275,39 @@ export function renderCoordsSheet(
     avalanche,
     route,
     bearing,
+    place,
   }: {
     status: Toasts;
     elevation: Promise<number | null>;
     avalanche?: AvalancheReading;
     route?: CardRoute;
     bearing?: CardBearing;
+    /** A saved place being shown: titled with its name, and renamed rather than saved. */
+    place?: SavedPlace;
   },
 ): void {
   const coordsText = `${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`;
 
   body.innerHTML = `
     <h2></h2>
+    ${place ? '<p class="sheet-coords"></p>' : ''}
     <p class="sheet-gridref"></p>
     <p class="sheet-ele">Reading elevation…</p>
     ${route ? '<div class="sheet-actions sheet-route"></div>' : ''}
     ${bearing ? '<div class="sheet-actions sheet-bearing"></div>' : ''}
     <div class="sheet-actions">
       <button class="sheet-copy${route ? ' secondary' : ''}" type="button">Copy</button>
-      <button class="sheet-save${route ? ' secondary' : ''}" type="button">Save place</button>
+      <button class="sheet-save${route ? ' secondary' : ''}" type="button">${place ? 'Rename' : 'Save place'}</button>
     </div>
     <div class="sheet-actions sheet-open-in"></div>
     ${avalanche ? '<div class="sheet-avalanche"></div>' : ''}
   `;
-  body.querySelector('h2')!.textContent = coordsText;
+  const title = body.querySelector('h2')!;
+  // textContent: a place's name is whatever was typed into it.
+  title.textContent = place?.name ?? coordsText;
+  if (place) body.querySelector('.sheet-coords')!.textContent = coordsText;
   fillGridRef(body.querySelector<HTMLElement>('.sheet-gridref')!, lngLat);
-  renderOpenIn(body.querySelector<HTMLElement>('.sheet-open-in')!, lngLat, coordsText);
+  renderOpenIn(body.querySelector<HTMLElement>('.sheet-open-in')!, lngLat, place?.name ?? coordsText);
   if (avalanche) renderAvalancheReadout(body.querySelector<HTMLElement>('.sheet-avalanche')!, avalanche);
   if (route) renderRouteActions(body.querySelector<HTMLElement>('.sheet-route')!, route);
   if (bearing) renderBearing(body.querySelector<HTMLElement>('.sheet-bearing')!, bearing);
@@ -262,17 +331,42 @@ export function renderCoordsSheet(
       .catch((err: Error) => status.toast(`Could not copy: ${err.message}`, { kind: 'error' }));
   });
 
-  body.querySelector('.sheet-save')!.addEventListener('click', () => {
-    void savePlace({
-      name: coordsText,
-      lng: lngLat.lng,
-      lat: lngLat.lat,
-      ...(ele === undefined ? {} : { ele }),
-    })
-      .then(() => status.toast(`Saved “${coordsText}”`))
-      .catch((err: Error) =>
-        status.toast(`Could not save “${coordsText}”: ${err.message}`, { kind: 'error' }),
-      );
+  const saveButton = body.querySelector<HTMLButtonElement>('.sheet-save')!;
+  if (place) {
+    // The same record under a new name: its id and savedAt kept, so it stays where it was
+    // in the list rather than jumping to the top as a new save would.
+    let current = place;
+    askForName(saveButton, {
+      suggested: place.name,
+      submitLabel: 'Rename',
+      save: (chosen) =>
+        savePlace({ ...current, name: chosen })
+          .then((saved) => {
+            current = saved;
+            title.textContent = saved.name;
+            status.toast(`Renamed to “${saved.name}”`);
+          })
+          .catch((err: Error) =>
+            status.toast(`Could not rename “${current.name}”: ${err.message}`, { kind: 'error' }),
+          ),
+    });
+    return;
+  }
+
+  askForName(saveButton, {
+    suggested: coordsText,
+    submitLabel: 'Save',
+    save: (chosen) =>
+      savePlace({
+        name: chosen,
+        lng: lngLat.lng,
+        lat: lngLat.lat,
+        ...(ele === undefined ? {} : { ele }),
+      })
+        .then(() => status.toast(`Saved “${chosen}”`))
+        .catch((err: Error) =>
+          status.toast(`Could not save “${chosen}”: ${err.message}`, { kind: 'error' }),
+        ),
   });
 }
 

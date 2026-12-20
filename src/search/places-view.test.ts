@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { Map as MLMap } from 'maplibre-gl';
 import type { SavedPlace } from './saved-places';
 import type { StatusCentre } from '../ui/status';
 
@@ -21,11 +20,10 @@ const BEN: SavedPlace = { id: 'a', name: 'Ben Nevis', lng: -5, lat: 56.8, ele: 1
 const HUT: SavedPlace = { id: 'b', name: 'CIC Hut', lng: -5.01, lat: 56.81, savedAt: 1 };
 
 let body: HTMLElement;
-let map: { easeTo: Mock; getZoom: () => number };
 let status: { toast: Mock<StatusCentre['toast']> };
-let onGoTo: Mock<() => void>;
+let onSelect: Mock<(place: SavedPlace) => void>;
 
-const render = () => renderPlacesSheet(body, { map: map as unknown as MLMap, status, onGoTo });
+const render = () => renderPlacesSheet(body, { status, onSelect });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
@@ -39,9 +37,8 @@ beforeEach(() => {
   });
   body = document.createElement('div');
   document.body.append(body);
-  map = { easeTo: vi.fn(), getZoom: () => 6 };
   status = { toast: vi.fn() };
-  onGoTo = vi.fn();
+  onSelect = vi.fn();
 });
 
 afterEach(() => {
@@ -66,12 +63,11 @@ describe('the saved places sheet', () => {
     expect(body.querySelector('.places-empty')!.textContent).toMatch(/tap a summit/);
   });
 
-  it('flies to a place, close enough to see it, then gets out of the way', async () => {
+  it('opens the place chosen', async () => {
     await render();
-    body.querySelector<HTMLButtonElement>('.place-goto')!.click();
+    body.querySelectorAll<HTMLButtonElement>('.place-goto')[1].click();
 
-    expect(map.easeTo).toHaveBeenCalledWith({ center: [-5, 56.8], zoom: 10, offset: [0, 0] });
-    expect(onGoTo).toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledWith(HUT);
   });
 
   it('labels each delete button with the place it deletes', async () => {

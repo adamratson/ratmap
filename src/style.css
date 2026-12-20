@@ -1456,6 +1456,38 @@ textarea {
   margin-top: 0.9rem;
 }
 
+.sheet-actions[hidden] {
+  display: none;
+}
+
+/* Naming a place as it is saved, or renaming it (feature-sheets.ts askForName). */
+.place-name-form {
+  margin-top: 0.9rem;
+}
+
+.place-name-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.place-name-input {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  /* 1rem, not smaller: iOS zooms the page into any field under 16px when it is focused. */
+  font-size: 1rem;
+}
+
+.place-name-form .sheet-actions {
+  margin-top: 0.6rem;
+}
+
 .sheet-actions button,
 .sheet-actions a {
   min-height: 2.75rem;

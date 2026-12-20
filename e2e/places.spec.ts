@@ -72,6 +72,8 @@ test.describe('summits and saved places', () => {
     const peak = await clickPeak(page);
 
     await page.locator('.sheet-save').click();
+    // Named as it is saved; the summit's own name is offered, and kept here.
+    await page.locator('.place-name-save').click();
     await expect(page.locator('.toast.ok', { hasText: `Saved “${peak.name}”` })).toBeVisible();
 
     await openChip(page, 'Places');
@@ -90,9 +92,11 @@ test.describe('summits and saved places', () => {
     await expect(page.locator('.place-goto')).toContainText(peak.name);
   });
 
-  test('goes to a saved place from the list', async ({ page }) => {
+  test('opens a saved place from the list, with a pin on it', async ({ page }) => {
     const peak = await clickPeak(page);
     await page.locator('.sheet-save').click();
+    // Named as it is saved; the summit's own name is offered, and kept here.
+    await page.locator('.place-name-save').click();
     await expect(page.locator('.toast.ok', { hasText: `Saved “${peak.name}”` })).toBeVisible();
 
     // Somewhere else entirely, so arriving is unambiguous.
@@ -101,17 +105,39 @@ test.describe('summits and saved places', () => {
     await openChip(page, 'Places');
     await page.locator('.place-goto').first().click();
 
+    // Its card, as a point picked on the map opens one, under the name it was saved as.
+    await expect(page.locator('#sheet-body h2')).toHaveText(peak.name);
+    await expect(page.locator('.sheet-save')).toHaveText('Rename');
+    await expect(page.locator('.point-marker')).toBeVisible();
+
     // In the middle of the map the sheet leaves showing, not under the sheet.
     await expect.poll(() => pxFromVisibleCentre(page, peak)).toBeLessThan(2);
+  });
 
-    // Out of the way, but still one drag from the list — going to a place is usually the
-    // first of several.
-    await expect(page.locator('#sheet')).toHaveClass(/at-peek/);
+  test('names a place as it is saved, and renames it from its card', async ({ page }) => {
+    await clickPeak(page);
+    await page.locator('.sheet-save').click();
+    await page.locator('.place-name-input').fill('Lunch stop');
+    await page.locator('.place-name-input').press('Enter');
+    await expect(page.locator('.toast.ok', { hasText: 'Saved “Lunch stop”' })).toBeVisible();
+
+    await openChip(page, 'Places');
+    await page.locator('.place-goto', { hasText: 'Lunch stop' }).click();
+    await page.locator('.sheet-save', { hasText: 'Rename' }).click();
+    await page.locator('.place-name-input').fill('Second breakfast');
+    await page.locator('.place-name-save').click();
+    await expect(page.locator('#sheet-body h2')).toHaveText('Second breakfast');
+
+    await openChip(page, 'Places');
+    await expect(page.locator('.place-goto')).toHaveCount(1);
+    await expect(page.locator('.place-goto')).toContainText('Second breakfast');
   });
 
   test('deletes a place immediately, and takes it back on Undo', async ({ page }) => {
     const peak = await clickPeak(page);
     await page.locator('.sheet-save').click();
+    // Named as it is saved; the summit's own name is offered, and kept here.
+    await page.locator('.place-name-save').click();
     await expect(page.locator('.toast.ok', { hasText: `Saved “${peak.name}”` })).toBeVisible();
 
     await openChip(page, 'Places');

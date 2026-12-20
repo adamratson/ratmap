@@ -2870,43 +2870,9 @@ textarea {
   cursor: pointer;
 }
 
-.routes-toolbar button.route-paste,
 .route-import {
   background: var(--border);
   color: var(--text);
-}
-
-/* GPX or GeoJSON pasted as text, for a route sent as a message rather than a file. */
-.route-paste-form {
-  display: flex;
-  gap: 0.4rem;
-  margin: 0 0 0.5rem;
-}
-
-.route-paste-form textarea {
-  flex: 1;
-  min-width: 0;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  /* 16px or iOS zooms the page on focus and leaves it zoomed. */
-  font-size: 1rem;
-  resize: vertical;
-}
-
-.route-paste-form button {
-  align-self: flex-start;
-  padding: 0.45rem 0.8rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--surface);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 /* The file input is driven by its label; hiding it with `display: none` would take it out

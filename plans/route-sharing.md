@@ -1,5 +1,8 @@
 # Route sharing — links, QR codes and better files, with no server
 
+**Status (2026-12-20): Paste a route removed too.** Adam dropped it. A route reaches ratmap
+as a GPX or GeoJSON file (Import), and leaves as one (Share).
+
 **Status (2026-12-01): route links removed.** Adam dropped link sharing: it did not work in
 practice. The link codec (`share-link.ts`), the Send link and Copy link buttons, opening a
 `#r=` address, the received-route block and link pasting are gone; Share now offers GPX and

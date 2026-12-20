@@ -1045,7 +1045,6 @@ export async function renderRoutesSheet(deps: RoutesUiDeps): Promise<void> {
     }),
   );
   toolbar.append(importControl(deps));
-  toolbar.append(pasteControl(container, deps));
 
   const list = container.querySelector<HTMLUListElement>('.routes-list')!;
 
@@ -1203,47 +1202,6 @@ function openImported(imported: ImportedRoute, deps: RoutesUiDeps): void {
     ? `Opened “${imported.name}”. ${imported.note}`
     : `Opened “${imported.name}”`;
   if (!offerPlanBack(putBack, message, deps)) deps.onStatus(message, imported.note ? 'warn' : 'ok');
-}
-
-/**
- * A field for the text of a GPX or GeoJSON file, for a route that arrived as a message
- * rather than a file. A text field rather than a clipboard read, because it needs no
- * permission and no prompt.
- */
-function pasteControl(container: HTMLElement, deps: RoutesUiDeps): HTMLElement {
-  const control = buttonEl('Paste a route', () => {
-    if (container.querySelector('.route-paste-form')) return;
-
-    const form = document.createElement('form');
-    form.className = 'route-paste-form';
-
-    const input = document.createElement('textarea');
-    input.rows = 3;
-    input.placeholder = 'Paste GPX or GeoJSON text';
-    input.setAttribute('aria-label', 'GPX or GeoJSON text');
-    form.append(input);
-
-    const open = document.createElement('button');
-    open.type = 'submit';
-    open.textContent = 'Open';
-    form.append(open);
-
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      try {
-        openImported(parseRouteFile(text, 'pasted route'), deps);
-      } catch (err) {
-        deps.onStatus((err as Error).message, 'error');
-      }
-    });
-
-    container.querySelector('.routes-toolbar')!.after(form);
-    input.focus();
-  });
-  control.className = 'route-paste';
-  return control;
 }
 
 /**

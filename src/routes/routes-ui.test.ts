@@ -873,48 +873,6 @@ describe('sharing from the panel', () => {
   });
 });
 
-describe('pasting a route', () => {
-  async function sheet() {
-    const container = document.createElement('div');
-    const planner = { load: vi.fn(() => null), activate: vi.fn(), clear: vi.fn() };
-    const opened = { ...deps(container), planner: planner as unknown as RoutePlanner };
-    await renderRoutesSheet(opened);
-    const paste = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Paste a route')!;
-    paste.click();
-    return { container, planner, opened };
-  }
-
-  function submit(container: HTMLElement, text: string) {
-    container.querySelector('textarea')!.value = text;
-    container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
-  }
-
-  it('opens pasted GPX text', async () => {
-    const { container, planner } = await sheet();
-    submit(
-      container,
-      `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Filed</name><trkseg>
-        <trkpt lat="56.81" lon="-5.09"></trkpt><trkpt lat="56.797" lon="-5.0"></trkpt>
-      </trkseg></trk></gpx>`,
-    );
-    expect(planner.load).toHaveBeenCalledWith(expect.objectContaining({ name: 'Filed' }));
-  });
-
-  it('takes a ratmap link for nothing it can read, and opens nothing', async () => {
-    const { container, planner, opened } = await sheet();
-    submit(container, 'https://example.org/ratmap/#r=AAAA');
-    expect(planner.load).not.toHaveBeenCalled();
-    expect(opened.onStatus).toHaveBeenCalledWith(expect.any(String), 'error');
-  });
-
-  it('ignores an empty field', async () => {
-    const { container, planner, opened } = await sheet();
-    submit(container, '   ');
-    expect(planner.load).not.toHaveBeenCalled();
-    expect(opened.onStatus).not.toHaveBeenCalled();
-  });
-});
-
 describe('before a route is drawn', () => {
   function renderWith(summary: Partial<RouteSummary>, extra: Record<string, unknown> = {}) {
     const container = document.createElement('div');

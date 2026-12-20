@@ -3,6 +3,7 @@ import { layers as basemapLayers, type Flavor } from '@protomaps/basemaps';
 import type { Theme } from '../ui/theme';
 import { BUILDING_OUTLINE, RIVER_INK, ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
 import { PROTOMAPS_HUTS_WATER_KINDS } from '../overlays/huts-water';
+import { woodlandTreesLayer } from './woodland';
 
 /**
  * @protomaps/basemaps' own id for the settlement layer (city/town/village/hamlet, styled
@@ -175,9 +176,9 @@ function withoutHutsWater(pois: LayerSpecification): LayerSpecification {
 
 /**
  * Protomaps' generated basemap layers, in ratmap's flavour, with what upstream leaves
- * unpainted spliced back in: the bare-rock fill right after `landuse_park` (same
- * source-layer, same z-order as the rest of the landuse fills, under roads and labels),
- * and an outline right after the `buildings` fill. Roads are widened and main roads
+ * unpainted spliced back in: the bare-rock fill and the woodland's trees (woodland.ts)
+ * right after `landuse_park` (same source-layer, same z-order as the rest of the landuse
+ * fills, under roads and labels), and an outline right after the `buildings` fill. Roads are widened and main roads
  * coloured by class (see {@link ROAD_WIDTHS}).
  * Drop-in replacement for `@protomaps/basemaps`' own `layers()`.
  *
@@ -193,11 +194,14 @@ export function ratmapBasemapLayers(
   const flavor = ratmapFlavor(theme);
   const generated = basemapLayers(source, flavor, options);
   const parkIndex = generated.findIndex((layer) => layer.id === 'landuse_park');
-  generated.splice(parkIndex + 1, 0, bareRockLayer(source, flavor));
+  // Guarded, like the outline below: with no park layer (labelsOnly) the rock and the
+  // trees would land at position 0, ground drawn into a set that asked for none.
+  if (parkIndex >= 0) {
+    generated.splice(parkIndex + 1, 0, bareRockLayer(source, flavor), woodlandTreesLayer(source, theme));
+  }
   const buildingsIndex = generated.findIndex((layer) => layer.id === 'buildings');
-  // Guarded where the rock is not: a fill-less outline layer at position 0 would draw
-  // every footprint's edge with no filter under the background. landuse.test.ts is what
-  // notices the anchor going missing.
+  // A fill-less outline layer at position 0 would draw every footprint's edge with no
+  // filter under the background. landuse.test.ts is what notices the anchor going missing.
   if (buildingsIndex >= 0) {
     generated.splice(
       buildingsIndex + 1,

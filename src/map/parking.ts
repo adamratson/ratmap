@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, Map as MLMap, SymbolLayerSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, SymbolLayerSpecification } from 'maplibre-gl';
 import { parseHex } from '../overlays/terrain-features';
 import type { Theme } from '../ui/theme';
 import { MAP_FONTS, mapInk, type MapInk } from './flavor';
@@ -102,25 +102,12 @@ export function parkingImage(ink: MapInk): { width: number; height: number; data
   return { width: px, height: px, data };
 }
 
-/**
- * Supply the parking sign whenever a style asks for it. The layer lives in the basemap's
- * own layer set — the global style and every downloaded region's copy — so the image has
- * to survive every style replacement; a missing-image resolver covers each one without
- * the theme swap or region restore having to remember (the map hands it to every new
- * style, style.ts at 6.20.0). Register once.
- *
- * A resolver, not a `styleimagemissing` listener: since MapLibre 6 that event fires only
- * after the tile's images have been gathered (image_manager.ts), so a sign added from it
- * misses the tile that asked and car parks would draw without one.
- */
-export function supplyParkingIcons(map: MLMap): void {
-  map.setMissingStyleImageResolver((id) => {
-    for (const theme of ['light', 'dark'] as const) {
-      if (id === parkingIconId(theme) && !map.hasImage(id)) {
-        map.addImage(id, parkingImage(mapInk(theme)) as never, { pixelRatio: PIXEL_RATIO });
-      }
-    }
-  });
+/** The parking sign for a missing image id, or null if the id is not one of ours. */
+export function parkingImageFor(id: string): ReturnType<typeof parkingImage> | null {
+  for (const theme of ['light', 'dark'] as const) {
+    if (id === parkingIconId(theme)) return parkingImage(mapInk(theme));
+  }
+  return null;
 }
 
 /** Layer name inside `<region>-parking-1.pmtiles`, set by infra/scripts/build-parking.sh. */

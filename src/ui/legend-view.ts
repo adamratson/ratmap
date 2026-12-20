@@ -1,6 +1,7 @@
 import type { MapInk } from '../map/flavor';
 import { SAC_GRADES, sacCssColor } from '../overlays/sac';
 import { TERRAIN_FEATURE_KINDS, terrainSwatch } from '../overlays/terrain-features';
+import { woodlandSwatch } from '../map/woodland';
 import { LANDMARK_KINDS, landmarkSwatch } from '../overlays/landmarks';
 import { HUTS_WATER_LEGEND, hutsWaterSwatch } from '../overlays/huts-water';
 import { ROUTES_LEGEND, routeSwatch } from '../overlays/routes';
@@ -169,6 +170,11 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
           entry.note,
         ),
       ).join('')}
+      ${legendRow(
+        woodlandSwatch(ink),
+        'Woodland',
+        'Trees from zoom 14. Natural woods and plantations alike.',
+      )}
     </div>
 
     <div class="legend-section">

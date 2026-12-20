@@ -27,7 +27,7 @@ import { buildBaseStyle } from './map/base-style';
 import { mapInk } from './map/flavor';
 import { applyAllStoredVisibility, isLayerVisible } from './map/layers';
 import { watchMapHealth } from './map/network-status';
-import { supplyParkingIcons } from './map/parking';
+import { supplyMapImages } from './map/map-images';
 import { TileSourceRegistry } from './map/tile-source-registry';
 import {
   type CardBearing,
@@ -417,8 +417,8 @@ compassViewButton.addEventListener('click', () =>
 (window as unknown as { __ratmapMap: maplibregl.Map }).__ratmapMap = map;
 
 watchMapHealth(map, status);
-// Before any tile places a car park, and for every style the theme swaps in after it.
-supplyParkingIcons(map);
+// Before any tile places a car park or a wood, and for every style the theme swaps in after it.
+supplyMapImages(map);
 
 /**
  * Everything the app puts on top of the base style.

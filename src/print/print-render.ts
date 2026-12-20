@@ -4,7 +4,7 @@ import { declinationLine, magneticField } from '../location/declination';
 import { angleRoundsToZero, formatAngleSize } from '../app/units';
 import { buildBaseStyle } from '../map/base-style';
 import { applyAllStoredVisibility } from '../map/layers';
-import { supplyParkingIcons } from '../map/parking';
+import { supplyMapImages } from '../map/map-images';
 import type { TileSourceRegistry } from '../map/tile-source-registry';
 import { addPeaksLayer } from '../overlays/peaks';
 import type { Region } from '../regions/manifest';
@@ -114,7 +114,7 @@ export async function renderSheet(sheet: PrintSheet, sources: PrintSources): Pro
       // As main.ts: MapLibre 5's overscaling, so the sheet shows what the screen does.
       zoomLevelsToOverscale: undefined,
     });
-    supplyParkingIcons(map);
+    supplyMapImages(map);
 
     await new Promise<void>((resolve) => map!.once('styledata', () => resolve()));
 

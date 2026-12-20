@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Map as MLMap } from 'maplibre-gl';
+import { describe, expect, it } from 'vitest';
 import { mapInk } from './flavor';
 import { layoutValue } from '../test-support/paint-value';
-import { parkingIconId, parkingImage, parkingLayer, supplyParkingIcons } from './parking';
+import { parkingIconId, parkingImage, parkingImageFor, parkingLayer } from './parking';
 
 /** The [r, g, b, a] of one pixel. */
 function pixel(image: ReturnType<typeof parkingImage>, x: number, y: number): number[] {
@@ -36,33 +35,11 @@ describe('parkingImage', () => {
   });
 });
 
-describe('supplyParkingIcons', () => {
-  function fakeMap() {
-    const resolvers: Array<(id: string) => void> = [];
-    const images = new Map<string, unknown>();
-    const map = {
-      setMissingStyleImageResolver: vi.fn((resolver: (id: string) => void) => resolvers.push(resolver)),
-      hasImage: vi.fn((id: string) => images.has(id)),
-      addImage: vi.fn((id: string, image: unknown) => images.set(id, image)),
-    } as unknown as MLMap;
-    return { map, images, fire: (id: string) => resolvers.forEach((resolve) => resolve(id)) };
-  }
-
-  it('answers a missing parking sign for either theme', () => {
-    const { map, images, fire } = fakeMap();
-    supplyParkingIcons(map);
-    expect(map.setMissingStyleImageResolver).toHaveBeenCalledWith(expect.any(Function));
-
-    fire(parkingIconId('light'));
-    fire(parkingIconId('dark'));
-    expect([...images.keys()]).toEqual([parkingIconId('light'), parkingIconId('dark')]);
-  });
-
-  it('leaves every other missing image alone', () => {
-    const { map, images, fire } = fakeMap();
-    supplyParkingIcons(map);
-    fire('cafe');
-    expect(images.size).toBe(0);
+describe('parkingImageFor', () => {
+  it('answers either theme\'s sign and nothing else', () => {
+    expect(parkingImageFor(parkingIconId('light'))?.width).toBe(32);
+    expect(parkingImageFor(parkingIconId('dark'))?.width).toBe(32);
+    expect(parkingImageFor('cafe')).toBeNull();
   });
 });
 

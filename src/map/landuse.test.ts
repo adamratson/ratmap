@@ -44,6 +44,7 @@ describe('ratmapBasemapLayers', () => {
     const withRock = [
       ...plain.slice(0, plain.indexOf('landuse_park') + 1),
       'landuse_bare_rock',
+      'landuse_wood_trees',
       ...plain.slice(plain.indexOf('landuse_park') + 1),
     ];
     const added = [

@@ -346,6 +346,14 @@ export interface MapInk {
    */
   walkRouteTint: string;
   walkRouteText: string;
+  /**
+   * Woodland (src/map/woodland.ts): the trees scattered over it from z14, a darker green
+   * of the wood fill, and that fill itself (the flavour's own `wood_b`, so the legend's
+   * swatch cannot drift from the map). Kept quiet, under the index contours: day 2.1:1
+   * on the wood fill and 2.3:1 on the forest fill, night 2.6:1 on both.
+   */
+  woodTree: string;
+  woodGround: string;
 }
 
 const DAY_INK: MapInk = {
@@ -381,6 +389,8 @@ const DAY_INK: MapInk = {
   ford: '#2f6b86',
   walkRouteTint: '#cbb6e8',
   walkRouteText: '#62419a', // 7.7:1 on the halo
+  woodTree: '#6f8e6b',
+  woodGround: DAY.wood_b,
 };
 
 // Contrast against night earth (#161a1f): path 6.3:1, contour label 6.9:1, straight legs
@@ -421,6 +431,8 @@ const NIGHT_INK: MapInk = {
   ford: '#7fb3c9',
   walkRouteTint: '#46385f',
   walkRouteText: '#b9a0e8', // 8.4:1 on the halo
+  woodTree: '#4a6a55',
+  woodGround: NIGHT.wood_b,
 };
 
 export function mapInk(theme: Theme): MapInk {

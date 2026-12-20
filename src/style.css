@@ -1295,6 +1295,46 @@ textarea {
   margin: 0;
 }
 
+/* --- Destinations bar (src/ui/tab-bar.ts) ------------------------------------------
+   The chip row, pinned to the foot of the screen under a bottom sheet so it is in the
+   same place, in thumb reach, at every detent. The sheet stands on it rather than behind
+   it: its box ends at the bar's top, so its detents are measured from there. Above the
+   sheet in the stack, and opaque, because a sheet at rest is translated down past its own
+   box and would otherwise show under the bar. */
+#tabbar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  padding: 0.45rem calc(0.9rem + env(safe-area-inset-right))
+    calc(0.45rem + env(safe-area-inset-bottom)) calc(0.9rem + env(safe-area-inset-left));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+#tabbar[hidden] {
+  display: none;
+}
+
+.chips-pinned #sheet {
+  bottom: var(--tabbar-height, 0px);
+}
+
+/* The bar clears the home indicator now; the sheet no longer reaches the screen's foot. */
+.chips-pinned #sheet.at-peek .sheet-peek {
+  padding-bottom: 0.6rem;
+}
+
+.chips-pinned .sheet-body:not(:empty) {
+  padding-bottom: 1rem;
+}
+
+.chips-pinned .route-follow {
+  margin-bottom: -1rem;
+  padding-bottom: 1.25rem;
+}
+
 /* The destinations: five chips sharing the row (see .chip). */
 .peek-row {
   display: flex;

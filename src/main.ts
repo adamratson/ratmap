@@ -78,6 +78,7 @@ import { renderLegend } from './ui/legend-view';
 import { isCoarsePointer, prefersDockedSheet } from './ui/pointer';
 import { renderSettingsView, syncDebugOverlay } from './ui/settings-view';
 import { BottomSheet } from './ui/sheet';
+import { TabBar } from './ui/tab-bar';
 import { SheetViews } from './ui/sheet-views';
 import { StatusCentre } from './ui/status';
 import { ThemeController } from './ui/theme';
@@ -101,6 +102,7 @@ if (!USE_FALLBACK_TERRAIN) registry.addRemote(TERRAIN_PMTILES_URL);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <h1 class="visually-hidden">ratmap</h1>
   <div id="sheet"></div>
+  <nav id="tabbar" aria-label="Destinations" hidden></nav>
   <div id="map"></div>
   <div id="conditions" hidden></div>
   <button id="detail-notice" type="button" hidden></button>
@@ -148,12 +150,27 @@ const sheetElement = document.querySelector<HTMLDivElement>('#sheet')!;
 /** The Print view's frame over the map. Made once the map exists; the sheet reads it first. */
 let printer: PrintController | null = null;
 
+/** Set once the sheet's peek row exists to move the destinations out of. */
+let tabBar: TabBar | null = null;
+
+/**
+ * How much of the screen's foot the sheet and the bar under it cover, for everything
+ * positioned above them: the map attribution (which is legally required and must never
+ * sit underneath), toasts, the rail and the detail notice.
+ */
+function publishSheetVisible(): void {
+  document.documentElement.style.setProperty(
+    '--sheet-visible',
+    `${sheet.visibleHeight() + (tabBar?.current().height ?? 0)}px`,
+  );
+}
+
 const sheet = new BottomSheet({
   element: sheetElement,
   onLayout: () => {
     // Everything positioned above the sheet reads this: the map attribution (which is
     // legally required and must never sit underneath it), toasts, and the detail notice.
-    document.documentElement.style.setProperty('--sheet-visible', `${sheet.visibleHeight()}px`);
+    publishSheetVisible();
     views.renderChips();
     // The frame sits in the middle of the map the sheet leaves showing.
     printer?.layoutChanged();
@@ -175,6 +192,16 @@ sheet.peek.innerHTML = `
     <div id="chips"></div>
   </div>
 `;
+
+// The destinations row, pinned to the foot of the screen under a bottom sheet (tab-bar.ts).
+tabBar = new TabBar({
+  row: sheet.peek.querySelector<HTMLElement>('.peek-row')!,
+  sheetHome: sheet.peek,
+  bar: document.querySelector<HTMLElement>('#tabbar')!,
+  // The sheet re-measures itself when the bar resizes it (its own ResizeObserver); what
+  // sits above the two of them needs telling as well.
+  onChange: () => publishSheetVisible(),
+});
 
 // The route in a line while the sheet is at rest: a tap brings the panel back up. The
 // panel may still be the open view, just dragged down, so the sheet is opened as well.
@@ -236,7 +263,7 @@ let pointMarker: PointMarker | null = null;
 
 const views = new SheetViews({
   sheet,
-  chipsHost: sheet.peek.querySelector<HTMLDivElement>('#chips')!,
+  chipsHost: document.querySelector<HTMLDivElement>('#chips')!,
   // Lit while its panel is open, as a chip is.
   iconButtons: { compass: compassViewButton },
   onViewChange: (view) => {

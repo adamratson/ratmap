@@ -1500,7 +1500,36 @@ textarea {
   display: none;
 }
 
-/* Naming a place as it is saved, or renaming it (feature-sheets.ts askForName). */
+/* A saved place's name, renamed by tapping it (feature-sheets.ts editableName). The title
+   as it always looks, with a dotted underline to say it can be changed. */
+.place-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--border-strong);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+  cursor: text;
+}
+
+.place-title-input {
+  box-sizing: border-box;
+  width: calc(100% + 0.7rem);
+  padding: 0.1rem 0.35rem;
+  margin: -0.1rem -0.35rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  /* The heading's own type, so the name does not jump as it becomes editable. Never under
+     16px, or iOS zooms the page into the field. */
+  font: inherit;
+}
+
+/* Naming a place as it is saved (feature-sheets.ts askForName). */
 .place-name-form {
   margin-top: 0.9rem;
 }
@@ -2708,30 +2737,23 @@ textarea {
   padding: 0;
 }
 
-.route-save-form {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.6rem;
-}
-
-.route-save-form input {
-  flex: 1;
+/* The route's name being changed (routes-ui.ts editRouteName): in the name's place, in
+   its type, so the line does not jump as it becomes editable. */
+.route-name-input {
+  box-sizing: border-box;
+  flex: 1 1 12rem;
   min-width: 0;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-strong);
+  min-height: 2.25rem;
+  padding: 0.1rem 0.35rem;
+  margin: 0 -0.35rem;
+  border: 1px solid var(--accent);
   border-radius: var(--radius);
-  font-size: 0.85rem;
-}
-
-.route-save-form button {
-  padding: 0.4rem 0.7rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--surface);
-  font-size: 0.85rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
   font-weight: 600;
-  cursor: pointer;
+  /* Never under 16px, or iOS zooms the page into the field. */
+  font-size: max(1rem, 1em);
 }
 
 /* On the page rather than in the panel, which redraws on every GPS fix. */

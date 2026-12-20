@@ -72,12 +72,19 @@ export function renderRoutePanel(summary: RouteSummary, deps: RoutesUiDeps): voi
   const { container, planner, onStatus } = deps;
 
   // Redrawn on every GPS fix while a route is open, not only on edits — so whatever the
-  // user is in the middle of has to survive it: a name half-typed into the save form, and
+  // user is in the middle of has to survive it: a name half-typed into the name field, and
   // which control has keyboard focus. Both were thrown away within a second, so a route
   // could not be saved with the location dot on.
   const carried = carryOver(container);
 
-  container.innerHTML = '';
+  // Clearing the panel takes focus off a name being typed, and the blur that follows is not
+  // someone tapping away to keep it: the edit is carried over into the new drawing instead.
+  redrawing = true;
+  try {
+    container.innerHTML = '';
+  } finally {
+    redrawing = false;
+  }
   container.append(
     summary.following
       ? followSection(summary, planner, deps.profileScrub)
@@ -163,7 +170,10 @@ export function renderRouteStrip(summary: RouteSummary, strip: HTMLElement): voi
   }
 }
 
-/** What the save form held when the panel was last drawn. */
+/** Set while the panel is being cleared for a redraw: see renderRoutePanel. */
+let redrawing = false;
+
+/** What the name field held when the panel was last drawn. */
 interface SaveFormState {
   value: string;
   selectionStart: number | null;
@@ -176,7 +186,7 @@ function carryOver(container: HTMLElement): {
   pace: SaveFormState | null;
   focusKey: string | null;
 } {
-  const input = container.querySelector<HTMLInputElement>('.route-save-form input');
+  const input = container.querySelector<HTMLInputElement>('.route-name-input');
   const pace = container.querySelector<HTMLInputElement>('.route-pace input');
   const focused = document.activeElement;
   const state = (field: HTMLInputElement): SaveFormState => ({
@@ -208,7 +218,7 @@ function planSection(
   const head = el('div', 'route-panel-head');
   if (summary.waypointCount > 0) {
     head.append(
-      routeStatus(summary, ready ? () => openSaveForm(section, planner, deps, onStatus) : null),
+      routeStatus(summary, ready ? () => editRouteName(section, planner, deps, onStatus) : null),
     );
   }
   // Up here rather than in the action row: sending a route is occasional, and the row had
@@ -300,7 +310,7 @@ function planSection(
             label: 'Rename',
             onSelect: () => {
               const panel = deps.container.querySelector<HTMLElement>('.route-panel-body');
-              if (panel) openSaveForm(panel, planner, deps, onStatus);
+              if (panel) editRouteName(panel, planner, deps, onStatus);
             },
           });
         } else {
@@ -329,9 +339,9 @@ function planSection(
   section.append(actions);
 
   // Carried over from the panel this one replaces. Only while the route can still be
-  // saved: an edit that left a leg pending would otherwise let the form save a route with
-  // a hole in it, which is why an edit has always closed the form.
-  if (carriedSave && ready) openSaveForm(section, planner, deps, onStatus, carriedSave);
+  // saved: an edit that left a leg pending would otherwise let the name save a route with
+  // a hole in it, which is why an edit has always ended the renaming.
+  if (carriedSave && ready) editRouteName(section, planner, deps, onStatus, carriedSave);
 
   return section;
 }
@@ -909,46 +919,66 @@ function followFigure(label: string, value: string): HTMLDivElement {
 }
 
 /**
- * @param carried what the form held before a redraw replaced it. Focus and selection are
+ * Rename the route where its name is: the name turns into a field holding it, and Return
+ * or tapping away keeps the change, saving the route under it; Escape drops it. It was a
+ * form opened under the name, with a Save button of its own, for what is one word.
+ *
+ * @param carried what the field held before a redraw replaced it. Focus and selection are
  *   put back by renderRoutePanel, once the section is in the document to take them.
  */
-function openSaveForm(
+function editRouteName(
   section: HTMLElement,
   planner: RoutePlanner,
   deps: RoutesUiDeps,
   onStatus: RoutesUiDeps['onStatus'],
   carried?: SaveFormState,
 ): void {
-  if (section.querySelector('.route-save-form')) return;
-
-  const form = document.createElement('form');
-  form.className = 'route-save-form';
+  // Absent while it is already being edited, or while the route cannot be saved.
+  const name = section.querySelector<HTMLButtonElement>('.route-rename');
+  if (!name) return;
 
   const input = document.createElement('input');
   input.type = 'text';
+  input.className = 'route-name-input';
   input.value = carried ? carried.value : planner.getName();
+  input.maxLength = 120;
+  input.autocomplete = 'off';
+  input.enterKeyHint = 'done';
   input.setAttribute('aria-label', 'Route name');
   input.dataset.focusKey = 'route-name';
-  form.append(input);
 
-  const confirm = document.createElement('button');
-  confirm.type = 'submit';
-  confirm.textContent = planner.getLoadedRouteId() ? 'Rename' : 'Save';
-  form.append(confirm);
-
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    void persist(planner, input.value.trim() || planner.getName(), deps).then(
+  // Return, then the blur that follows it, would otherwise save twice.
+  let finished = false;
+  /** @param byKey Return or Escape: focus goes back to the name, as it would to a button. */
+  const finish = (keep: boolean, byKey = false): void => {
+    if (finished || redrawing || !input.isConnected) return;
+    finished = true;
+    const chosen = input.value.trim();
+    // Emptied, or unchanged: nothing to save, and a route is never left without a name.
+    const changed = keep && chosen !== '' && chosen !== planner.getName();
+    if (changed) name.textContent = chosen;
+    input.replaceWith(name);
+    if (byKey) name.focus();
+    if (!changed) return;
+    void persist(planner, chosen, deps).then(
       (route) => onStatus(`Saved “${route.name}”`, 'ok'),
       (err: Error) => onStatus(`Could not save: ${err.message}`, 'error'),
     );
-    form.remove();
-  });
+  };
 
-  // Under the name it changes.
-  const head = section.querySelector('.route-panel-head');
-  if (head) head.after(form);
-  else section.prepend(form);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true, true);
+    } else if (event.key === 'Escape') {
+      // The field's Escape, not the sheet's: closing the panel would lose the edit too.
+      event.stopPropagation();
+      finish(false, true);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+
+  name.replaceWith(input);
   if (carried) return;
   input.focus();
   input.select();

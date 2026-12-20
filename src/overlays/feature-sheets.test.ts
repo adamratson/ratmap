@@ -259,24 +259,82 @@ describe('the coordinates card', () => {
 describe('a saved place’s card', () => {
   const HUT = { id: 'p1', name: 'CIC Hut', lng: -5.0036, lat: 56.79685, savedAt: 5 };
   const elevation = Promise.resolve(680);
+  const nameButton = () => body.querySelector<HTMLButtonElement>('h2 .place-title')!;
+  const nameField = () => body.querySelector<HTMLInputElement>('h2 .place-title-input')!;
+  const key = (target: HTMLElement, name: string) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
 
-  it('is titled with the place’s name, its coordinates beneath', () => {
-    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
-
-    expect(body.querySelector('h2')!.textContent).toBe('CIC Hut');
-    expect(body.querySelector('.sheet-coords')!.textContent).toBe('56.79685, -5.00360');
+  beforeEach(() => {
+    savePlaceMock.mockImplementation(async (place: object) => place);
   });
 
-  it('renames the same record, rather than saving a second one', async () => {
-    savePlaceMock.mockImplementation(async (place: object) => place);
+  it('is titled with the place’s name, its coordinates beneath, and has no Rename button', () => {
     renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
 
-    expect(body.querySelector('.sheet-save')!.textContent).toBe('Rename');
-    await nameAndSave('Charles Inglis Clark hut');
+    expect(nameButton().textContent).toBe('CIC Hut');
+    expect(body.querySelector('.sheet-coords')!.textContent).toBe('56.79685, -5.00360');
+    expect(body.querySelector('.sheet-save')).toBeNull();
+  });
 
+  it('turns the name into a field when tapped', () => {
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+    nameButton().click();
+
+    expect(nameField().value).toBe('CIC Hut');
+    expect(document.activeElement).toBe(nameField());
+  });
+
+  it('renames the same record on Return, rather than saving a second one', async () => {
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+    nameButton().click();
+    nameField().value = '  Charles Inglis Clark hut ';
+    key(nameField(), 'Enter');
+    await flush();
+
+    expect(savePlaceMock).toHaveBeenCalledTimes(1);
     expect(savePlaceMock).toHaveBeenCalledWith({ ...HUT, name: 'Charles Inglis Clark hut' });
-    expect(body.querySelector('h2')!.textContent).toBe('Charles Inglis Clark hut');
+    expect(nameButton().textContent).toBe('Charles Inglis Clark hut');
+    expect(document.activeElement).toBe(nameButton());
     expect(status.toast).toHaveBeenCalledWith('Renamed to “Charles Inglis Clark hut”');
+  });
+
+  it('keeps the change on tapping away', async () => {
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+    nameButton().click();
+    nameField().value = 'The hut';
+    nameField().blur();
+    await flush();
+
+    expect(savePlaceMock).toHaveBeenCalledWith({ ...HUT, name: 'The hut' });
+  });
+
+  it('drops the change on Escape, and saves nothing for an empty or unchanged name', async () => {
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+
+    nameButton().click();
+    nameField().value = 'Something else';
+    key(nameField(), 'Escape');
+    nameButton().click();
+    nameField().value = '   ';
+    key(nameField(), 'Enter');
+    nameButton().click();
+    key(nameField(), 'Enter');
+    await flush();
+
+    expect(savePlaceMock).not.toHaveBeenCalled();
+    expect(nameButton().textContent).toBe('CIC Hut');
+  });
+
+  it('puts the old name back when the rename cannot be saved', async () => {
+    savePlaceMock.mockRejectedValue(new Error('quota exceeded'));
+    renderCoordsSheet(body, BEN_NEVIS, { status, elevation, place: HUT });
+    nameButton().click();
+    nameField().value = 'The hut';
+    key(nameField(), 'Enter');
+    await flush();
+
+    expect(nameButton().textContent).toBe('CIC Hut');
+    expect(status.toast).toHaveBeenCalledWith(expect.stringContaining('quota exceeded'), { kind: 'error' });
   });
 });
 

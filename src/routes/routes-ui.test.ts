@@ -284,11 +284,9 @@ describe('saving', () => {
       load: vi.fn(),
     } as unknown as RoutePlanner;
     const onUndoableStatus = vi.fn();
-    renderRoutePanel(
-      { ...BASE, ...summary },
-      { ...deps(container), planner, onUndoableStatus },
-    );
-    return { container, planner, onUndoableStatus };
+    const base = deps(container);
+    renderRoutePanel({ ...BASE, ...summary }, { ...base, planner, onUndoableStatus });
+    return { container, planner, onUndoableStatus, onStatus: base.onStatus };
   }
 
   afterEach(() => {
@@ -305,8 +303,8 @@ describe('saving', () => {
 
     await vi.waitFor(() => expect(store.saveRoute).toHaveBeenCalled());
     expect(store.saveRoute.mock.calls[0][0]).toMatchObject({ name: 'Ben Nevis' });
-    // No name form first.
-    expect(container.querySelector('.route-save-form')).toBeNull();
+    // No name field first.
+    expect(container.querySelector('.route-name-input')).toBeNull();
     // Renaming is offered after, not demanded before.
     await vi.waitFor(() => expect(onUndoableStatus).toHaveBeenCalled());
     const [message, action] = onUndoableStatus.mock.calls[0];
@@ -321,15 +319,61 @@ describe('saving', () => {
     expect(save.disabled).toBe(true);
   });
 
-  it('renames from the name itself', () => {
+  it('turns the name itself into the field, with no button of its own', () => {
     const { container } = mount();
     container.querySelector<HTMLButtonElement>('.route-rename')!.click();
-    const input = container.querySelector<HTMLInputElement>('.route-save-form input')!;
+
+    const input = container.querySelector<HTMLInputElement>('.route-status .route-name-input')!;
     expect(input.value).toBe('Ben Nevis');
-    // Right under the name it changes.
-    expect(container.querySelector('.route-panel-head')!.nextElementSibling).toBe(
-      container.querySelector('.route-save-form'),
-    );
+    expect(document.activeElement).toBe(input);
+    expect(container.querySelector('.route-rename')).toBeNull();
+    expect(container.querySelector('.route-save-form')).toBeNull();
+  });
+
+  const key = (target: HTMLElement, name: string) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+  const field = (container: HTMLElement) => container.querySelector<HTMLInputElement>('.route-name-input')!;
+
+  it('saves under the new name on Return, and gives the name back', async () => {
+    store.saveRoute.mockImplementation(async (route) => ({ ...route, id: 'r1', createdAt: 1, updatedAt: 1 }) as never);
+    const { container, onStatus } = mount();
+    container.querySelector<HTMLButtonElement>('.route-rename')!.click();
+    field(container).value = '  By the arête ';
+    key(field(container), 'Enter');
+
+    expect(container.querySelector('.route-rename')!.textContent).toBe('By the arête');
+    expect(document.activeElement).toBe(container.querySelector('.route-rename'));
+    await vi.waitFor(() => expect(store.saveRoute).toHaveBeenCalledTimes(1));
+    expect(store.saveRoute.mock.calls[0][0]).toMatchObject({ name: 'By the arête' });
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith('Saved “By the arête”', 'ok'));
+  });
+
+  it('keeps the change on tapping away', async () => {
+    store.saveRoute.mockImplementation(async (route) => ({ ...route, id: 'r1', createdAt: 1, updatedAt: 1 }) as never);
+    const { container } = mount();
+    container.querySelector<HTMLButtonElement>('.route-rename')!.click();
+    field(container).value = 'The long way';
+    field(container).blur();
+
+    await vi.waitFor(() => expect(store.saveRoute).toHaveBeenCalledTimes(1));
+    expect(store.saveRoute.mock.calls[0][0]).toMatchObject({ name: 'The long way' });
+  });
+
+  it('saves nothing on Escape, or for an empty or unchanged name', () => {
+    const { container } = mount();
+    const rename = () => container.querySelector<HTMLButtonElement>('.route-rename')!.click();
+
+    rename();
+    field(container).value = 'Something else';
+    key(field(container), 'Escape');
+    rename();
+    field(container).value = '   ';
+    key(field(container), 'Enter');
+    rename();
+    key(field(container), 'Enter');
+
+    expect(store.saveRoute).not.toHaveBeenCalled();
+    expect(container.querySelector('.route-rename')!.textContent).toBe('Ben Nevis');
   });
 });
 
@@ -351,7 +395,7 @@ describe('redrawing the panel under someone using it', () => {
   }
 
   const nameInput = (container: HTMLElement) =>
-    container.querySelector<HTMLInputElement>('.route-save-form input');
+    container.querySelector<HTMLInputElement>('.route-name-input');
 
   afterEach(() => {
     document.body.innerHTML = '';
@@ -371,7 +415,31 @@ describe('redrawing the panel under someone using it', () => {
     expect(input?.selectionStart).toBe(4);
   });
 
-  it('closes the form once the route no longer stands to be saved', () => {
+  it('does not take the redraw for tapping away, and save the half-typed name', () => {
+    const { container, draw } = mount();
+    container.querySelector<HTMLButtonElement>('.route-rename')!.click();
+    const before = nameInput(container)!;
+    before.value = 'Ben Nev';
+    // A browser that reports the blur as the field is taken off the page.
+    const blurred = vi.fn();
+    before.addEventListener('blur', blurred);
+    const originalClear = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+    Object.defineProperty(container, 'innerHTML', {
+      configurable: true,
+      set(value: string) {
+        before.dispatchEvent(new FocusEvent('blur'));
+        originalClear.set!.call(this, value);
+      },
+    });
+
+    draw({ currentDistanceM: 1200 });
+
+    expect(blurred).toHaveBeenCalled();
+    expect(store.saveRoute).not.toHaveBeenCalled();
+    expect(nameInput(container)?.value).toBe('Ben Nev');
+  });
+
+  it('ends the renaming once the route no longer stands to be saved', () => {
     // An edit leaves a leg pending; saving then would store a route with a hole in it.
     const { container, draw } = mount();
     container.querySelector<HTMLButtonElement>('.route-rename')!.click();

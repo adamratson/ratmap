@@ -282,7 +282,7 @@ export function renderCoordsSheet(
     avalanche?: AvalancheReading;
     route?: CardRoute;
     bearing?: CardBearing;
-    /** A saved place being shown: titled with its name, and renamed rather than saved. */
+    /** A saved place being shown: titled with its name, which is renamed by tapping it. */
     place?: SavedPlace;
   },
 ): void {
@@ -297,14 +297,14 @@ export function renderCoordsSheet(
     ${bearing ? '<div class="sheet-actions sheet-bearing"></div>' : ''}
     <div class="sheet-actions">
       <button class="sheet-copy${route ? ' secondary' : ''}" type="button">Copy</button>
-      <button class="sheet-save${route ? ' secondary' : ''}" type="button">${place ? 'Rename' : 'Save place'}</button>
+      ${place ? '' : `<button class="sheet-save${route ? ' secondary' : ''}" type="button">Save place</button>`}
     </div>
     <div class="sheet-actions sheet-open-in"></div>
     ${avalanche ? '<div class="sheet-avalanche"></div>' : ''}
   `;
   const title = body.querySelector('h2')!;
-  // textContent: a place's name is whatever was typed into it.
-  title.textContent = place?.name ?? coordsText;
+  if (place) editableName(title, place, status);
+  else title.textContent = coordsText;
   if (place) body.querySelector('.sheet-coords')!.textContent = coordsText;
   fillGridRef(body.querySelector<HTMLElement>('.sheet-gridref')!, lngLat);
   renderOpenIn(body.querySelector<HTMLElement>('.sheet-open-in')!, lngLat, place?.name ?? coordsText);
@@ -331,29 +331,9 @@ export function renderCoordsSheet(
       .catch((err: Error) => status.toast(`Could not copy: ${err.message}`, { kind: 'error' }));
   });
 
-  const saveButton = body.querySelector<HTMLButtonElement>('.sheet-save')!;
-  if (place) {
-    // The same record under a new name: its id and savedAt kept, so it stays where it was
-    // in the list rather than jumping to the top as a new save would.
-    let current = place;
-    askForName(saveButton, {
-      suggested: place.name,
-      submitLabel: 'Rename',
-      save: (chosen) =>
-        savePlace({ ...current, name: chosen })
-          .then((saved) => {
-            current = saved;
-            title.textContent = saved.name;
-            status.toast(`Renamed to “${saved.name}”`);
-          })
-          .catch((err: Error) =>
-            status.toast(`Could not rename “${current.name}”: ${err.message}`, { kind: 'error' }),
-          ),
-    });
-    return;
-  }
+  if (place) return;
 
-  askForName(saveButton, {
+  askForName(body.querySelector<HTMLButtonElement>('.sheet-save')!, {
     suggested: coordsText,
     submitLabel: 'Save',
     save: (chosen) =>
@@ -368,6 +348,82 @@ export function renderCoordsSheet(
           status.toast(`Could not save “${chosen}”: ${err.message}`, { kind: 'error' }),
         ),
   });
+}
+
+/**
+ * A saved place's name as the card's title, changed by tapping it: the title turns into a
+ * field holding the name, and Return or tapping away keeps the change; Escape drops it.
+ *
+ * Kept on the same record — id and savedAt unchanged — so the place stays where it was in
+ * the list rather than jumping to the top as a new save would.
+ */
+function editableName(title: HTMLElement, place: SavedPlace, status: Toasts): void {
+  let current = place;
+
+  const showName = (): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'place-title';
+    // textContent: a place's name is whatever was typed into it.
+    button.textContent = current.name;
+    button.setAttribute('aria-label', `${current.name}, rename`);
+    button.addEventListener('click', edit);
+    title.replaceChildren(button);
+    return button;
+  };
+
+  const edit = (): void => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'place-title-input';
+    input.value = current.name;
+    input.maxLength = 120;
+    input.autocomplete = 'off';
+    input.enterKeyHint = 'done';
+    input.setAttribute('aria-label', 'Place name');
+
+    // Return, then the blur that follows it, would otherwise save twice.
+    let finished = false;
+    /** @param byKey Return or Escape: focus goes back to the name, as it would to a button. */
+    const finish = (keep: boolean, byKey = false): void => {
+      if (finished) return;
+      finished = true;
+      const chosen = input.value.trim();
+      const before = current;
+      // Emptied, or unchanged: nothing to save, and a place is never left without a name.
+      const changed = keep && chosen !== '' && chosen !== current.name;
+      if (changed) current = { ...current, name: chosen };
+      const button = showName();
+      if (byKey) button.focus();
+      if (!changed) return;
+      savePlace(current).then(
+        () => status.toast(`Renamed to “${chosen}”`),
+        (err: Error) => {
+          current = before;
+          showName();
+          status.toast(`Could not rename “${before.name}”: ${err.message}`, { kind: 'error' });
+        },
+      );
+    };
+
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true, true);
+      } else if (event.key === 'Escape') {
+        // The field's Escape, not the sheet's: closing the card would lose the edit too.
+        event.stopPropagation();
+        finish(false, true);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+
+    title.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+
+  showName();
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   travelSeconds,
 } from './activity';
 import { formatElevationChange } from './profile';
-import { renderProfileChart, renderProfileFigure } from './profile-chart';
+import { renderProfileChart, renderProfileFigure, type ProfileScrub } from './profile-chart';
 import { parseRouteFile, toGeoJson, toGpx, type ImportedRoute } from './gpx';
 import { deleteRoute, duplicateOf, listRoutes, saveRoute, type SavedRoute } from './route-store';
 import type { RoutePlanner, RouteSummary } from './route-planner';
@@ -62,6 +62,8 @@ export interface RoutesUiDeps {
   onGetRegion?(name: string): void;
   /** The middle of the map showing, [lng, lat] — where an empty route is about to go. */
   viewCentre?(): [number, number];
+  /** Reads the profile chart under a pointer, and shows the point on the map. */
+  profileScrub?: ProfileScrub;
 }
 
 // --- Planning panel -------------------------------------------------------------------
@@ -78,7 +80,7 @@ export function renderRoutePanel(summary: RouteSummary, deps: RoutesUiDeps): voi
   container.innerHTML = '';
   container.append(
     summary.following
-      ? followSection(summary, planner)
+      ? followSection(summary, planner, deps.profileScrub)
       : planSection(summary, planner, deps, onStatus, carried.save),
   );
 
@@ -254,6 +256,7 @@ function planSection(
   if (summary.profile) {
     const chart = renderProfileFigure(summary.profile, {
       currentDistanceM: summary.currentDistanceM,
+      scrub: deps.profileScrub,
     });
     if (chart) section.append(chart);
   }
@@ -830,7 +833,11 @@ function stat(label: string, value: string): HTMLDivElement {
  * figures, fewer of them, and dark, which is both easier to read outdoors at low
  * brightness and kinder to night vision.
  */
-function followSection(summary: RouteSummary, planner: RoutePlanner): HTMLElement {
+function followSection(
+  summary: RouteSummary,
+  planner: RoutePlanner,
+  scrub: ProfileScrub | undefined,
+): HTMLElement {
   const section = el('div', 'route-follow');
 
   const follow = summary.follow;
@@ -863,7 +870,10 @@ function followSection(summary: RouteSummary, planner: RoutePlanner): HTMLElemen
     section.append(state);
 
     if (summary.profile) {
-      const chart = renderProfileFigure(summary.profile, { currentDistanceM: follow.alongM });
+      const chart = renderProfileFigure(summary.profile, {
+        currentDistanceM: follow.alongM,
+        scrub,
+      });
       if (chart) section.append(chart);
     }
 

@@ -1933,6 +1933,18 @@ textarea {
   display: block;
 }
 
+/* Where the pointer is on the route's elevation profile (src/map/scrub-marker.ts). Ink
+   with a white ring, like the route's middle waypoints, so it reads on the magenta line. */
+.profile-scrub-marker {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2.5px solid var(--marker-ring);
+  border-radius: 50%;
+  background: var(--marker-mid);
+  box-shadow: 0 1px 2px var(--shadow-strong);
+  pointer-events: none;
+}
+
 /* --- Compass panel (src/ui/compass-view.ts) ------------------------------------------ */
 .compass-view {
   display: flex;
@@ -2398,6 +2410,63 @@ textarea {
 
 .profile-figure .profile-chart {
   margin-top: 0;
+}
+
+/* Holds the chart and what reads it (profile-chart.ts ProfileScrub): a line down the
+   chart under the pointer, a dot where it crosses the profile, and the readout above. */
+.profile-plot {
+  position: relative;
+  min-width: 0;
+}
+
+/* Only a chart that can be read takes the finger: the sheet does not drag from it, and
+   the browser does not scroll from it either, or a drag along it would scroll instead. */
+.profile-plot[data-claims-drag] {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.profile-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--text-muted);
+  pointer-events: none;
+}
+
+.profile-cursor-dot {
+  position: absolute;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--profile-line);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Above the chart, not on it: a finger reading the chart covers it. */
+.profile-readout {
+  position: absolute;
+  bottom: calc(100% + 0.3rem);
+  z-index: 1;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.profile-cursor[hidden],
+.profile-cursor-dot[hidden],
+.profile-readout[hidden] {
+  display: none;
 }
 
 .profile-axis {

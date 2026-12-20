@@ -156,6 +156,26 @@ describe('BottomSheet', () => {
     expect(transform()).toBe('translateY(280px)');
   });
 
+  it('leaves a drag to what claims it, such as the elevation chart', () => {
+    const sheet = new BottomSheet({ element: container });
+    sheet.open('content');
+    const chart = document.createElement('div');
+    chart.dataset.claimsDrag = '';
+    sheet.body.append(chart);
+    container.setPointerCapture = () => {};
+    const before = transform();
+    const pointer = (type: string, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientY }) as MouseEvent & { pointerId: number };
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      Object.defineProperty(event, 'pointerType', { value: 'touch' });
+      chart.dispatchEvent(event);
+    };
+    pointer('pointerdown', 500);
+    pointer('pointermove', 300);
+
+    expect(transform()).toBe(before);
+  });
+
   it('does not move under a finger dragging it when its content changes', () => {
     heights['.sheet-peek'] = 100;
     const sheet = new BottomSheet({ element: container });

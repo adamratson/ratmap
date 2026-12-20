@@ -353,6 +353,8 @@ export class BottomSheet {
   private canDragFrom(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
     if (target.closest('input, button, a, select, textarea, label')) return false;
+    // Something that reads a finger's drag itself, such as the profile chart.
+    if (target.closest('[data-claims-drag]')) return false;
     if (this.scroller.contains(target) && this.scroller.scrollTop > 0) return false;
     return true;
   }

@@ -43,6 +43,8 @@ import { onPaceChange } from './routes/activity';
 import { sacPathAt } from './overlays/sac';
 import { setUpLocation } from './location/location-ui';
 import { PointMarker } from './map/point-marker';
+import { ScrubMarker } from './map/scrub-marker';
+import { ProfileScrub } from './routes/profile-chart';
 import { NO_INSET, insetOffset, type ViewInset } from './map/view-inset';
 import { readLastView, rememberView } from './map/last-view';
 import type { PeakProperties } from './overlays/peaks';
@@ -344,6 +346,11 @@ const map = new maplibregl.Map({
 
 rememberView(map);
 pointMarker = new PointMarker(map);
+// Hovering or dragging along a route's elevation profile marks the same point on the map.
+const scrubMarker = new ScrubMarker(map);
+const profileScrub = new ProfileScrub((reading) =>
+  reading ? scrubMarker.show(reading.coord) : scrubMarker.hide(),
+);
 
 theme.onChange((next) => {
   // Protomaps flavours are whole layer sets, so switching means replacing the style —
@@ -548,6 +555,7 @@ const planner = new RoutePlanner({
     );
 
     if (!routeInProgress) {
+      profileScrub.clear();
       if (views.view() === 'plan') views.close();
     } else if (starting || views.view() === 'plan') {
       // Redrawn where it is, but only brought back over another view when a route starts.
@@ -603,6 +611,7 @@ function routesUi(container: HTMLElement = sheet.body): RoutesUiDeps {
       const { lng, lat } = map.getCenter();
       return [lng, lat];
     },
+    profileScrub,
   };
 }
 

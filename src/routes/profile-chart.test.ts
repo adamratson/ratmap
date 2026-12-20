@@ -1,5 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { heightTicks, renderProfileChart, renderProfileFigure } from './profile-chart';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  heightTicks,
+  ProfileScrub,
+  profileReadingAt,
+  renderProfileChart,
+  renderProfileFigure,
+} from './profile-chart';
 import { setDistanceUnits } from '../app/units';
 import { buildProfile } from './profile';
 import type { LngLat } from './geo';
@@ -82,5 +88,115 @@ describe('the height axis', () => {
     });
     // The higher height is the higher label.
     expect(parseFloat(labels[1].style.top)).toBeLessThan(parseFloat(labels[0].style.top));
+  });
+});
+
+describe('reading the profile at a point', () => {
+  it('interpolates the height and the place between samples', () => {
+    const profile = buildProfile(line, [100, 110, 120, 130]);
+    const total = profile.points[profile.points.length - 1].distanceM;
+    const reading = profileReadingAt(profile, total / 2)!;
+
+    expect(reading.distanceM).toBeCloseTo(total / 2);
+    expect(reading.ele).toBeCloseTo(115, 0);
+    expect(reading.coord[0]).toBeCloseTo(0.0135, 3);
+    expect(reading.coord[1]).toBeCloseTo(0);
+  });
+
+  it('keeps to the ends of the route', () => {
+    const profile = buildProfile(line, [100, 110, 120, 130]);
+    const total = profile.points[profile.points.length - 1].distanceM;
+    expect(profileReadingAt(profile, -50)!.distanceM).toBe(0);
+    expect(profileReadingAt(profile, total + 50)!.distanceM).toBe(total);
+  });
+
+  it('has no height inside a DEM gap, but still a place', () => {
+    const profile = buildProfile(line, [100, null, null, 130]);
+    const total = profile.points[profile.points.length - 1].distanceM;
+    const reading = profileReadingAt(profile, total / 2)!;
+    expect(reading.ele).toBeNull();
+    expect(reading.coord[0]).toBeCloseTo(0.0135, 3);
+  });
+});
+
+describe('scrubbing the profile', () => {
+  /** A figure on the page whose plot is 300 px wide from x = 10. */
+  function scrubbable(onReading = vi.fn(), scrub = new ProfileScrub(onReading)) {
+    const profile = buildProfile(line, [100, 110, 120, 130]);
+    const figure = renderProfileFigure(profile, { scrub })!;
+    document.body.append(figure);
+    const plot = figure.querySelector<HTMLElement>('.profile-plot')!;
+    plot.getBoundingClientRect = () => ({ left: 10, width: 300, top: 0, height: 88 }) as DOMRect;
+    const total = profile.points[profile.points.length - 1].distanceM;
+    return { figure, plot, onReading, scrub, total };
+  }
+
+  function pointer(target: EventTarget, type: string, clientX: number, pointerType = 'mouse', pointerId = 1) {
+    const event = new MouseEvent(type, { bubbles: true, clientX });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    target.dispatchEvent(event);
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('reads the distance and height under a hovering mouse, and lets go when it leaves', () => {
+    const { plot, onReading, total } = scrubbable();
+
+    pointer(plot, 'pointermove', 160); // halfway across
+
+    const readout = plot.querySelector<HTMLElement>('.profile-readout')!;
+    expect(readout.hidden).toBe(false);
+    expect(readout.textContent).toBe('1.50 km · 115 m');
+    expect(parseFloat(plot.querySelector<HTMLElement>('.profile-cursor')!.style.left)).toBe(50);
+    expect(onReading.mock.lastCall?.[0].distanceM).toBeCloseTo(total / 2);
+
+    pointer(plot, 'pointerleave', 400);
+    expect(readout.hidden).toBe(true);
+    expect(onReading.mock.lastCall?.[0]).toBeNull();
+  });
+
+  it('follows a finger dragged along it, and lets go on lift', () => {
+    const { plot, onReading, total } = scrubbable();
+
+    pointer(plot, 'pointerdown', 10, 'touch');
+    expect(onReading.mock.lastCall?.[0].distanceM).toBe(0);
+    // Moves are followed on the document: the finger can leave the chart, and the chart
+    // can be redrawn under it.
+    pointer(document, 'pointermove', 400, 'touch');
+    expect(onReading.mock.lastCall?.[0].distanceM).toBeCloseTo(total);
+
+    pointer(document, 'pointerup', 400, 'touch');
+    expect(onReading.mock.lastCall?.[0]).toBeNull();
+    pointer(document, 'pointermove', 100, 'touch');
+    expect(onReading.mock.lastCall?.[0]).toBeNull();
+  });
+
+  it('keeps a reading in progress when the chart is redrawn under it', () => {
+    const first = scrubbable();
+    pointer(first.plot, 'pointerdown', 160, 'touch');
+    first.figure.remove();
+
+    // The follow screen redraws on every fix.
+    const second = scrubbable(first.onReading, first.scrub);
+    expect(second.plot.querySelector<HTMLElement>('.profile-readout')!.hidden).toBe(false);
+    expect(parseFloat(second.plot.querySelector<HTMLElement>('.profile-cursor')!.style.left)).toBe(50);
+
+    pointer(document, 'pointermove', 85, 'touch');
+    expect(second.onReading.mock.lastCall?.[0].distanceM).toBeCloseTo(second.total / 4);
+  });
+
+  it('is not read by the sheet as a drag', () => {
+    const { plot } = scrubbable();
+    expect(plot.hasAttribute('data-claims-drag')).toBe(true);
+  });
+
+  it('is left out where there is nothing to read it with', () => {
+    const profile = buildProfile(line, [100, 110, 120, 130]);
+    const plot = renderProfileFigure(profile)!.querySelector('.profile-plot')!;
+    expect(plot.hasAttribute('data-claims-drag')).toBe(false);
+    expect(plot.querySelector('.profile-readout')).toBeNull();
   });
 });

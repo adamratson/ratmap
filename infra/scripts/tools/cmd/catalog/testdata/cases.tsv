@@ -57,3 +57,7 @@ vars-avalanche-patagonia	region-vars	avalanche	testdata/regions.json	patagonia	8
 vars-avalanche-zmin14	region-vars	avalanche	testdata/regions.json	neg0	14
 contour-dems	contour-dems	testdata/regions.json	scotland	switzerland
 vars-contours-badzoom	region-vars	contours	testdata/regions.json	badzoom
+vars-avalanche-clip	region-vars	avalanche	testdata/regions.json	clip	8
+vars-avalanche-clip-outside	region-vars	avalanche	testdata/regions.json	clip-outside	8
+vars-avalanche-clip-bad	region-vars	avalanche	testdata/regions.json	clip-bad	8
+vars-region-clip	region-vars	region	testdata/regions.json	clip

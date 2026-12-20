@@ -3,7 +3,7 @@
 #
 #   ./build-avalanche.sh <region-id>
 #
-# Output: dist/regions/<id>/<id>-avalanche-2.pmtiles — a raster pyramid carrying
+# Output: dist/regions/<id>/<id>-avalanche-3.pmtiles — a raster pyramid carrying
 # R = slope in whole degrees, G = aspect octant, B = runout (0 until Stage B).
 #
 # **This layer shows avalanche *terrain*, never avalanche *risk*.** Danger is terrain x
@@ -21,7 +21,8 @@
 # `downloadArtifact` skips an artifact whose filename is already in OPFS
 # (src/regions/downloader.ts:355), so a rebuilt file under an unchanged name would never
 # reach anyone who already has the region. `-2` is slope from Mapterhorn's DEM instead of
-# GLO-30 (fetch-dem.sh, 2026-11-18); Stage B's runout channel publishes `-3`.
+# GLO-30 (fetch-dem.sh, 2026-11-18); `-3` is without the false 60° line along the bbox
+# edge (the warp below, 2026-12-20); Stage B's runout channel publishes `-4`.
 SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
 source "$SCRIPT_DIR/lib.sh"
 require_cmd gdalwarp
@@ -51,7 +52,7 @@ eval "$REGION_VARS"
 
 OUT_DIR="$DIST_DIR/regions/$REGION_ID"
 mkdir -p "$OUT_DIR"
-OUT="$OUT_DIR/$REGION_ID-avalanche-2.pmtiles"
+OUT="$OUT_DIR/$REGION_ID-avalanche-3.pmtiles"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -91,8 +92,20 @@ echo "==> warping to the tile grid"
 # Bilinear here, on *elevation*, before any derivative is taken — resampling the DEM is
 # ordinary, and the alternative (resampling a finished slope raster) would smooth the
 # gradients themselves.
-gdalwarp -q -t_srs EPSG:3857 -te $TE -tr "$RES" "$RES" -r bilinear \
-  "$WORK_DIR/clip.tif" "$WORK_DIR/dem.tif"
+#
+# `-dstnodata nan`: the grid ($TE) is the bbox snapped outwards to whole tiles, so it
+# reaches past the DEM, which is fetched for the bbox exactly (fetch-dem.sh's cache key,
+# shared with the contours stage). Without it gdalwarp fills that margin with 0 m, and the
+# slope across the last real pixel and the first zero one is a cliff: every avalanche
+# artifact up to `-2` carried a line two pixels wide at the 60° ceiling along its whole
+# bbox edge, drawn in the steepest class (found 2026-12-20, on switzerland-avalanche-2's
+# northern edge and two test boxes in Morocco). NaN instead makes the slope there NaN,
+# which the encoder stores as 0, "nothing drawn" (quantise in encode-avalanche): one
+# pixel of real ground at the very edge goes undrawn, about 20 m that the neighbouring
+# region's own artifact covers. Sea is untouched by this: tiles Mapterhorn does not
+# publish come out of fetch-dem.sh as 0 m, which is what sea level is.
+gdalwarp -q -t_srs EPSG:3857 -te $TE -tr "$RES" "$RES" -r bilinear -ot Float32 \
+  -dstnodata nan "$WORK_DIR/clip.tif" "$WORK_DIR/dem.tif"
 
 # Slope, aspect, and the whole pyramid in one pass. The reduction lives in the encoder,
 # not in `gdal_translate -r max`: GDAL does not implement max reduction and falls back to

@@ -174,3 +174,32 @@ func TestOverridesKeepContourDEMZoom(t *testing.T) {
 		t.Fatalf("written as %s, want it to contain %s", out, want)
 	}
 }
+
+// avalancheBbox is a human call like avalanche itself, so a regeneration keeps it, and
+// writes it back where it was read.
+func TestOverridesKeepAvalancheBBox(t *testing.T) {
+	dir := t.TempDir()
+	p := paths{regionsJSON: dir + "/regions.json"}
+	if err := os.WriteFile(p.regionsJSON, []byte(`{"regions": [
+	  {"id": "morocco", "avalanche": true, "avalancheBbox": [-9.27, 29.43, -1.0, 35.28]},
+	  {"id": "plain", "name": "Plain"}
+	]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o, err := overrides(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := o.byID["plain"]["avalancheBbox"]; ok {
+		t.Fatal("a region without avalancheBbox gained one")
+	}
+	over := o.byID["morocco"]
+	r := genRegion{ID: "morocco", Avalanche: over["avalanche"], AvalancheBBox: over["avalancheBbox"]}
+	out, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"avalanche":true,"avalancheBbox":[-9.27,29.43,-1.0,35.28]`; !json.Valid(out) || !strings.Contains(string(out), want) {
+		t.Fatalf("written as %s, want it to contain %s", out, want)
+	}
+}

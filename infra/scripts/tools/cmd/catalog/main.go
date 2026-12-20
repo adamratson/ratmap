@@ -226,6 +226,42 @@ func bbox(r *region) ([]string, [4]float64, error) {
 	return text, f, nil
 }
 
+// avalancheBBox is the box the avalanche build covers: the region's "avalancheBbox" where
+// it sets one, else its bbox. A region whose bbox is mostly ground that never holds snow
+// sets it to the part that does — Morocco's to its mountains, rather than the Sahara as
+// well (regions.json says how it was chosen). It must lie inside the bbox: the app looks
+// tiles up in a region's copy by the region's bbox, so a tile outside it would never be
+// asked for, and inside it a tile the clipped artifact lacks is simply nothing drawn.
+func avalancheBBox(r *region) ([]string, [4]float64, error) {
+	text, b, err := bbox(r)
+	if err != nil {
+		return nil, b, err
+	}
+	raw := bytes.TrimSpace(r.fields["avalancheBbox"])
+	if len(raw) == 0 {
+		return text, b, nil
+	}
+	bad := exitMsg(fmt.Sprintf("Region '%s': \"avalancheBbox\" must be four numbers [west, south, east, "+
+		"north], west<east and south<north, inside its bbox [%s].", r.ID, strings.Join(text, ", ")))
+	var nums []json.Number
+	if err := json.Unmarshal(raw, &nums); err != nil || len(nums) != 4 {
+		return nil, b, bad
+	}
+	var a [4]float64
+	at := make([]string, 4)
+	for i, n := range nums {
+		v, err := n.Float64()
+		if err != nil {
+			return nil, b, bad
+		}
+		a[i], at[i] = v, n.String()
+	}
+	if !(a[0] < a[2] && a[1] < a[3]) || a[0] < b[0] || a[1] < b[1] || a[2] > b[2] || a[3] > b[3] {
+		return nil, b, bad
+	}
+	return at, a, nil
+}
+
 func regionVars(out io.Writer, regions []*region, id string) error {
 	r, err := find(regions, id)
 	if err != nil {
@@ -350,7 +386,7 @@ func avalancheVars(out io.Writer, regions []*region, id, zminArg string) error {
 		return exitMsg(fmt.Sprintf("Region '%s' does not set \"avalanche\": true in regions.json. "+
 			"This artifact is opt-in per region (A8) — add the flag if it is wanted here.", r.ID))
 	}
-	text, b, err := bbox(r)
+	text, b, err := avalancheBBox(r)
 	if err != nil {
 		return err
 	}

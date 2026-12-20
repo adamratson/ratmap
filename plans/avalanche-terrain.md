@@ -462,8 +462,10 @@ The half that makes the layer a decision aid rather than an overlay, and the ans
   published, open source, and does exactly this with a priority-queue propagation; a naive
   all-pairs alpha-angle search is O(n²) and will not finish on a region. GPL, but it is a
   build-time tool processing our data, not linked into the shipped app.
-- Ships as `-avalanche-3.pmtiles` (A9), the B channel filled in. Nothing else changes. (`-2`
-  was taken on 2026-11-18 by the move from GLO-30 to Mapterhorn's DEM, infra/scripts/fetch-dem.sh.)
+- Ships as `-avalanche-4.pmtiles` (A9), the B channel filled in. Nothing else changes. (`-2`
+  was taken on 2026-11-18 by the move from GLO-30 to Mapterhorn's DEM, infra/scripts/fetch-dem.sh;
+  `-3` on 2026-12-20 by removing a false 60° line two pixels wide along every artifact's bbox
+  edge, where the warp had filled the snapped grid's margin with 0 m — build-avalanche.sh.)
 
 **Verify before building on it:** Flow-Py's runtime and memory on a full region bbox is
 unknown here, and the contour build already taught this pipeline that a per-region raster
@@ -516,7 +518,7 @@ Airplane Mode throughout, region downloaded:
 5. The tap sheet and legend both state that the layer is terrain only and has not seen the
    snow, and the sheet links to the relevant national avalanche service.
 6. Force-quit, relaunch, still offline → all of the above, unchanged.
-7. Rebuild the artifact as `-avalanche-3.pmtiles` and confirm the catalogue row offers
+7. Rebuild the artifact as `-avalanche-4.pmtiles` and confirm the catalogue row offers
    **Update** quoting only the new file's bytes (the §4.5 `update`-vs-`partial` path).
 
 ### Cost
@@ -554,7 +556,20 @@ A8's opt-in gate is for.
    `svalbard-janmayen` are both catalogue entries whose *bounding box* is mostly desert or
    ocean — 10.4 and 4.5 gigapixels of raster respectively, against Switzerland's 112 Mpx,
    for a small fraction of relevant ground. Worth adding if either bbox is ever split, or
-   if the build cost is acceptable on the day. Also left out and easy to add: `serbia`,
+   if the build cost is acceptable on the day.
+
+   **Morocco added 2026-12-20, clipped to its mountains** with `"avalancheBbox":
+   [-9.27, 29.43, -1.0, 35.28]` in regions.json (catalog's avalancheBBox): every 0.01° cell
+   at 2000 m or higher (Mapterhorn z10, the maximum of each cell), with a 0.1° margin. The
+   High Atlas snowpack lies essentially above 2500 m (Tuel et al. 2020, J. Hydrology), so
+   2000 m leaves room for runout and a snowy winter; the Canary Islands, inside Morocco's
+   bbox and Spain's, are left out. 1.95 Gpx at z12 against 10.4 for the whole bbox.
+   Measured first on two 1° boxes (laptop, 2026-12-20): Toubkal 73 s and 9.2 MB, Saharan
+   hamada 36 s and 228 kB. The desert is cheap in bytes already, since all-flat tiles are
+   not written, but costs half the time per area; only a smaller box saves that. A slope
+   test alone could not choose the box: about half the hamada's tiles hold some ground at
+   25° or more. The same run found the false 60° bbox-edge line that `-avalanche-3`
+   removes. Also left out and easy to add: `serbia`,
    `croatia`, `greece`, `wales`, `england-north-west`, the Czech Krkonoše regions
    (`liberecky`, `kralovehradecky`), `finland`, `cyprus`, `faroe-islands`.
 

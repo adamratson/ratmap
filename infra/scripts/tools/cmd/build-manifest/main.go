@@ -79,8 +79,9 @@ var artifactKinds = []struct{ suffix, kind string }{
 	// artifact whose name is already in OPFS, so a rebuild under an unchanged name never
 	// reaches anyone who already holds the region. A new version replaces the line rather
 	// than adding one — two versions mapping to one kind would race in the merge below.
-	// -2: slope from Mapterhorn's DEM (fetch-dem.sh). Stage B's runout channel is -3.
-	{"-avalanche-2.pmtiles", "avalanche"},
+	// -2: slope from Mapterhorn's DEM (fetch-dem.sh). -3: without the false 60° line along
+	// the bbox edge (build-avalanche.sh's warp). Stage B's runout channel is -4.
+	{"-avalanche-3.pmtiles", "avalanche"},
 	// Versioned for the same reason; bump together with build-region.sh. -2: prominence
 	// from Mapterhorn's DEM, with the true maximum of each cell.
 	{"-peaks-2.pmtiles", "peaks"},

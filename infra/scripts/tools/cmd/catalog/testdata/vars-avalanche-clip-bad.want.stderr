@@ -1,0 +1,1 @@
+Region 'clip-bad': "avalancheBbox" must be four numbers [west, south, east, north], west<east and south<north, inside its bbox [-18.1835, 20.4037, -0.9936, 36.0608].

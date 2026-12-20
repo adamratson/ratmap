@@ -1357,7 +1357,7 @@ stage_avalanche() {
   local id already=0
   local -a ids=()
   while read -r id _; do
-    if [ -z "$FORCE" ] && [ -f "$DIST_DIR/regions/$id/$id-avalanche-2.pmtiles" ]; then
+    if [ -z "$FORCE" ] && [ -f "$DIST_DIR/regions/$id/$id-avalanche-3.pmtiles" ]; then
       log "avalanche/$id: already built — --force to redo"
       already=$((already + 1))
       continue

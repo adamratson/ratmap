@@ -1158,13 +1158,16 @@ func splitToFit(boxes []box, est *estimator, limit int64, maxDepth int, withTerr
 // Alps to save 20% of a download people take on wifi before a trip. `contourDemZoom` says
 // a region's contours are worth tracing at z12, where lidar lies under most of its land:
 // measured from Mapterhorn's coverage (tools/cmd/dem-coverage), but a call on cost
-// against detail, made region by region (see build-contours.sh).
+// against detail, made region by region (see build-contours.sh). `avalancheBbox` says
+// which part of an avalanche region's bbox holds snow, where most of it never does
+// (Morocco's, the Sahara): measured from the DEM, but a judgement about snow climate
+// like `avalanche` itself.
 type overrideSet struct {
 	byID  map[string]map[string]json.RawMessage
 	order []string
 }
 
-var overrideKeys = []string{"contours", "contourDemZoom", "avalanche", "maxBytes", "terrain"}
+var overrideKeys = []string{"contours", "contourDemZoom", "avalanche", "avalancheBbox", "maxBytes", "terrain"}
 
 func overrides(p paths) (overrideSet, error) {
 	o := overrideSet{byID: map[string]map[string]json.RawMessage{}}
@@ -1250,6 +1253,7 @@ type genRegion struct {
 	Contours       json.RawMessage `json:"contours,omitempty"`
 	ContourDEMZoom json.RawMessage `json:"contourDemZoom,omitempty"`
 	Avalanche      json.RawMessage `json:"avalanche,omitempty"`
+	AvalancheBBox  json.RawMessage `json:"avalancheBbox,omitempty"`
 	MaxBytes       json.RawMessage `json:"maxBytes,omitempty"`
 	Terrain        json.RawMessage `json:"terrain,omitempty"`
 }
@@ -1473,8 +1477,8 @@ func mergeWithManual(p paths, generated []*genRegion, ov overrideSet) ([]record,
 	}
 	for _, r := range generated {
 		if over, ok := ov.byID[r.ID]; ok {
-			r.Contours, r.ContourDEMZoom, r.Avalanche, r.MaxBytes, r.Terrain = over["contours"], over["contourDemZoom"],
-				over["avalanche"], over["maxBytes"], over["terrain"]
+			r.Contours, r.ContourDEMZoom, r.Avalanche, r.AvalancheBBox, r.MaxBytes, r.Terrain = over["contours"],
+				over["contourDemZoom"], over["avalanche"], over["avalancheBbox"], over["maxBytes"], over["terrain"]
 		}
 	}
 	records := append([]record(nil), manual...)
@@ -1567,7 +1571,12 @@ const catalogueComment = "Region definitions for the offline download catalogue.
 	"and nothing gained elsewhere. `avalanche: true` likewise opts a region into the avalanche terrain " +
 	"build (Phase 4.6); it is set for ranges with an avalanche warning service or " +
 	"documented avalanche activity, which is a judgement about winter use rather than " +
-	"about the shape of the ground."
+	"about the shape of the ground. `avalancheBbox` [west, south, east, north], inside the bbox, " +
+	"limits that build to the part of a region that holds snow, where most of its bbox never does: " +
+	"Morocco's is every 0.01° cell of ground at 2000 m or higher (Mapterhorn z10, the maximum " +
+	"of each cell), the High Atlas snowpack lying essentially above 2500 m (Tuel et al. 2020), " +
+	"with a 0.1° margin: the Anti-Atlas, High and Middle Atlas and the Rif, and not the Canary " +
+	"Islands, which its bbox also holds and which are Spain's."
 
 var (
 	cellNameRE  = regexp.MustCompile(`\(\d+\x{00b0}[NS] \d+\x{00b0}[EW]`)

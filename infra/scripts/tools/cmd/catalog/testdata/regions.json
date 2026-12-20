@@ -200,6 +200,27 @@
         -4.6,
         57.0
       ]
+    },
+    {
+      "id": "clip",
+      "name": "Clipped",
+      "avalanche": true,
+      "bbox": [-18.1835, 20.4037, -0.9936, 36.0608],
+      "avalancheBbox": [-9.9, 29.6, -3.4, 35.2]
+    },
+    {
+      "id": "clip-outside",
+      "name": "Clip outside its bbox",
+      "avalanche": true,
+      "bbox": [-18.1835, 20.4037, -0.9936, 36.0608],
+      "avalancheBbox": [-9.9, 29.6, -0.5, 35.2]
+    },
+    {
+      "id": "clip-bad",
+      "name": "Clip not four numbers",
+      "avalanche": true,
+      "bbox": [-18.1835, 20.4037, -0.9936, 36.0608],
+      "avalancheBbox": [-9.9, 29.6, -3.4]
     }
   ]
 }

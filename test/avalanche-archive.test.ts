@@ -28,15 +28,17 @@ import type { DecodedTile } from '../src/routes/terrain-sampler';
 //   cd infra && ./scripts/build-avalanche.sh <region>
 //
 // Whichever region happens to be built, rather than a fixed one: these are gitignored
-// artifacts and which of the 41 flagged regions a given machine holds is incidental. The
+// artifacts and which of the flagged regions a given machine holds is incidental. The
 // assertions are all about channel semantics, which every region shares.
 function findArchive(): string | null {
   const root = 'infra/dist/regions';
   if (!existsSync(root)) return null;
   for (const region of readdirSync(root).sort()) {
-    // Newest version first: -2 is slope from Mapterhorn (infra/scripts/fetch-dem.sh), -1
-    // the GLO-30 build before it. The channel layout is the same in both.
-    for (const version of [2, 1]) {
+    // Newest version first: -3 is without the false 60° line along the bbox edge
+    // (infra/scripts/build-avalanche.sh's warp), -2 slope from Mapterhorn
+    // (infra/scripts/fetch-dem.sh), -1 the GLO-30 build before it. The channel layout is
+    // the same in all three.
+    for (const version of [3, 2, 1]) {
       const path = join(root, region, `${region}-avalanche-${version}.pmtiles`);
       if (existsSync(path)) return path;
     }

@@ -39,7 +39,7 @@ import {
 } from './overlays/feature-sheets';
 import { addPeaksLayer, peakAt, peakTextField, PEAKS_LAYER_ID } from './overlays/peaks';
 import { distanceUnits, onUnitsChange } from './app/units';
-import { onRunPaceChange } from './routes/activity';
+import { onPaceChange } from './routes/activity';
 import { sacPathAt } from './overlays/sac';
 import { setUpLocation } from './location/location-ui';
 import { PointMarker } from './map/point-marker';
@@ -566,9 +566,9 @@ onUnitsChange(() => {
   renderRouteStrip(planner.summary(), routeStrip);
 });
 
-// The running pace changed in the route panel, which redraws itself: the strip shows the
-// run time too. The routes list works its times out each time it opens.
-onRunPaceChange(() => renderRouteStrip(planner.summary(), routeStrip));
+// A pace changed in the route panel, which redraws itself: the strip shows the time too.
+// The routes list works its times out each time it opens.
+onPaceChange(() => renderRouteStrip(planner.summary(), routeStrip));
 
 /** Show the route panel — from the routes list, the mode chip, or a tap that edits the route. */
 function openPlanView(): void {

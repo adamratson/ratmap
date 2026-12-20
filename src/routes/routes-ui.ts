@@ -3,12 +3,14 @@ import { formatTravelTime } from './naismith';
 import {
   ACTIVITIES,
   activityInfo,
-  formatPace,
-  paceUnit,
+  type Activity,
+  formatPaceSetting,
+  isSpeedSetting,
+  paceSetting,
+  paceSettingUnit,
   parseActivity,
-  parsePace,
-  runPace,
-  setRunPace,
+  parsePaceSetting,
+  setPaceSetting,
   timeNote,
   travelSeconds,
 } from './activity';
@@ -590,7 +592,7 @@ function activityPicker(summary: RouteSummary, planner: RoutePlanner, deps: Rout
   }
   block.append(group);
 
-  if (summary.activity === 'running') block.append(paceField(planner, deps));
+  block.append(paceField(summary.activity, planner, deps));
 
   // What a rider most needs to know and the map cannot say. Same honesty as the SAC
   // coverage line: a route drawn along a footpath looks exactly like one along a bridleway.
@@ -607,39 +609,51 @@ function activityPicker(summary: RouteSummary, planner: RoutePlanner, deps: Rout
 }
 
 /**
- * The runner's own pace on the flat, in the units set: what the run time is worked out
- * from. Typed as a watch shows it, "5:30"; taken when it is entered (Return, or leaving the
- * field), not on each keystroke, so "5:" on the way to "5:30" never flashes up a time.
+ * The walker's, runner's or rider's own pace on the flat, in the units set: what the time
+ * is worked out from. A pace for walking and running, typed as a watch shows it, "5:30"; a
+ * speed for cycling, "15". Taken when it is entered (Return, or leaving the field), not on
+ * each keystroke, so "5:" on the way to "5:30" never flashes up a time.
  */
-function paceField(planner: RoutePlanner, deps: RoutesUiDeps): HTMLElement {
+function paceField(activity: Activity, planner: RoutePlanner, deps: RoutesUiDeps): HTMLElement {
+  const speed = isSpeedSetting(activity);
+  const unit = paceSettingUnit(activity);
+  const shown = (): string => formatPaceSetting(activity, paceSetting(activity));
+
   const row = el('label', 'route-pace');
-  row.append(el('span', 'route-pace-label', 'Pace on the flat'));
+  row.append(el('span', 'route-pace-label', speed ? 'Speed on the flat' : 'Pace on the flat'));
 
   const input = document.createElement('input');
   input.type = 'text';
   // The number pad, with a "." for minutes and seconds: most phone number pads have no ":".
   input.inputMode = 'decimal';
   input.autocomplete = 'off';
-  input.value = formatPace(runPace());
-  input.dataset.focusKey = 'run-pace';
-  input.setAttribute('aria-label', `Running pace on the flat, minutes ${paceUnit() === '/mi' ? 'per mile' : 'per kilometre'}`);
+  input.value = shown();
+  input.dataset.focusKey = `pace-${activity}`;
+  const unitWords =
+    unit === '/km' ? 'minutes per kilometre' : unit === '/mi' ? 'minutes per mile' : unit === 'mph' ? 'miles per hour' : 'kilometres per hour';
+  input.setAttribute('aria-label', `${activityInfo(activity).label} ${speed ? 'speed' : 'pace'} on the flat, ${unitWords}`);
   input.addEventListener('change', () => {
-    const pace = parsePace(input.value);
+    const pace = parsePaceSetting(activity, input.value);
     if (pace === null) {
-      deps.onStatus(`Enter a pace in minutes and seconds ${paceUnit()}, like ${formatPace(runPace())}.`, 'warn');
-      input.value = formatPace(runPace());
+      deps.onStatus(
+        speed
+          ? `Enter a speed in ${unit}, like ${shown()}.`
+          : `Enter a pace in minutes and seconds ${unit}, like ${shown()}.`,
+        'warn',
+      );
+      input.value = shown();
       return;
     }
-    setRunPace(pace);
-    // Written back as a pace is written, before the redraw carries the field's text over:
+    setPaceSetting(activity, pace);
+    // Written back as it is written, before the redraw carries the field's text over:
     // "5.15" goes in, "5:15" stays.
-    input.value = formatPace(pace);
-    // Every run time follows: this panel now, the strip and the routes list through
-    // onRunPaceChange.
+    input.value = formatPaceSetting(activity, pace);
+    // Every time follows: this panel now, the strip and the routes list through
+    // onPaceChange.
     renderRoutePanel(planner.summary(), deps);
   });
 
-  row.append(input, el('span', 'route-pace-unit', paceUnit()));
+  row.append(input, el('span', 'route-pace-unit', unit));
   return row;
 }
 

@@ -604,11 +604,11 @@ kind_detail=path`, with its name.
   panel says so. Changing to or from cycling routes again every leg the router drew (each
   leg records its `costing`), never a file's geometry or a freehand leg. The time is
   Naismith's distance–climb equivalence (100 m up = 833 m along) at the activity's flat
-  speed: 5 km/h walking (Naismith itself), 15 km/h cycling, and for running the runner's
-  own pace on the flat, typed in the panel per km or per mile as the units setting says
-  (one per device; default 6:00 /km). Scarf found the same ratio held for fell-running
-  records and for cycling on mountain roads; the walking and cycling speeds are planning
-  defaults of the same standing as Naismith's 5 km/h.
+  speed, which is the person's own: typed in the panel, one per activity per device — a
+  pace for walking and running (per km or per mile, as the units setting says), a speed
+  for cycling (km/h or mph). Defaults: 12:00 /km walking (Naismith's 5 km/h, and then the
+  time is Naismith's to the second), 6:00 /km running, 15 km/h cycling. Scarf found the
+  same ratio held for fell-running records and for cycling on mountain roads.
 - **`src/routes/router.ts`** — keeps the interface the Valhalla client was going to have:
   async, cancellable by `AbortSignal`, and free to fail. C11 is the reason it never
   rejects for a routing failure — an unroutable leg comes back as an explicitly-marked

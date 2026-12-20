@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderRoutePanel, renderRouteStrip, renderRoutesSheet } from './routes-ui';
-import { DEFAULT_RUN_PACE_S_PER_KM, setRunPace } from './activity';
+import { DEFAULT_PACE_S_PER_KM, setPaceSetting, type Activity } from './activity';
 import { summariseAvalancheTerrain } from './avalanche-sampler';
 import { pathLengthMetres } from './geo';
 import type { LngLat } from './geo';
@@ -485,8 +485,16 @@ describe('Naismith time in the panel', () => {
   });
 });
 
-describe('the running pace field', () => {
-  afterEach(() => setRunPace(DEFAULT_RUN_PACE_S_PER_KM));
+describe('the pace field', () => {
+  afterEach(() => {
+    for (const activity of ['walking', 'running', 'cycling'] as Activity[]) {
+      setPaceSetting(activity, DEFAULT_PACE_S_PER_KM[activity]);
+    }
+  });
+  const timeOf = (panel: HTMLElement, label: string) =>
+    [...panel.querySelectorAll('.route-stat')]
+      .find((n) => n.querySelector('dt')!.textContent === label)!
+      .querySelector('dd')!.textContent;
 
   const profile = { points: [], ascentM: 1300, descentM: 20, minEle: 20, maxEle: 1345, coverage: 1 };
   const runTime = (panel: HTMLElement) =>
@@ -506,10 +514,48 @@ describe('the running pace field', () => {
     return { container, onStatus };
   }
 
-  it('shows only for a run', () => {
-    expect(render({ activity: 'running' }).querySelector('.route-pace input')).not.toBeNull();
-    expect(render({ activity: 'walking' }).querySelector('.route-pace')).toBeNull();
-    expect(render({ activity: 'cycling' }).querySelector('.route-pace')).toBeNull();
+  it('shows for every activity, as a pace on foot and a speed on a bike', () => {
+    const field = (activity: Activity) => {
+      const panel = render({ activity });
+      return [
+        panel.querySelector('.route-pace-label')!.textContent,
+        panel.querySelector<HTMLInputElement>('.route-pace input')!.value,
+        panel.querySelector('.route-pace-unit')!.textContent,
+      ];
+    };
+    expect(field('walking')).toEqual(['Pace on the flat', '12:00', '/km']);
+    expect(field('running')).toEqual(['Pace on the flat', '6:00', '/km']);
+    expect(field('cycling')).toEqual(['Speed on the flat', '15', 'km/h']);
+  });
+
+  it('works the walking time out again from a pace typed in', () => {
+    const { container } = plannerFor({ activity: 'walking', profile });
+    expect(timeOf(container, 'Naismith')).toBe('3 hr 50 min');
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.value = '15:00';
+    input.dispatchEvent(new Event('change'));
+    // (8200 m + 1300 m × 8.33) at 15:00 /km = 285 min.
+    expect(timeOf(container, 'Naismith')).toBe('4 hr 45 min');
+  });
+
+  it('works the ride time out again from a speed typed in', () => {
+    const { container } = plannerFor({ activity: 'cycling', profile });
+    expect(timeOf(container, 'Ride time')).toBe('1 hr 15 min');
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.value = '20';
+    input.dispatchEvent(new Event('change'));
+    // (8200 m + 1300 m × 8.33) at 20 km/h = 57 min.
+    expect(timeOf(container, 'Ride time')).toBe('55 min');
+    expect(container.querySelector<HTMLInputElement>('.route-pace input')!.value).toBe('20');
+  });
+
+  it('asks for a speed, not a pace, when a ride’s cannot be read', () => {
+    const { container, onStatus } = plannerFor({ activity: 'cycling', profile });
+    const input = container.querySelector<HTMLInputElement>('.route-pace input')!;
+    input.value = '4:00';
+    input.dispatchEvent(new Event('change'));
+    expect(onStatus).toHaveBeenCalledWith('Enter a speed in km/h, like 15.', 'warn');
+    expect(input.value).toBe('15');
   });
 
   it('shows the pace set, per km', () => {

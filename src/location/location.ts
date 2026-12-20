@@ -56,6 +56,10 @@ export class LocationController {
     this.onStateChange = options.onStateChange;
     this.onDotClick = options.onDotClick;
     this.viewInset = options.viewInset ?? (() => NO_INSET);
+    // Deferred past the other `styledata` listeners so that after a theme switch the halo
+    // goes back on top of the app's layers (main.ts reinstalls them on that same event),
+    // where it was before, not underneath the overlays.
+    this.map.on('styledata', () => queueMicrotask(this.restoreAccuracyCircle));
   }
 
   getState(): LocationState {
@@ -211,13 +215,28 @@ export class LocationController {
   }
 
   /**
+   * Put the halo back after the style it lived in was replaced (a theme switch drops every
+   * source the app added), or after a fix that came before the style could take one.
+   * Without this the dot comes straight back and the halo waits for the next fix.
+   */
+  private readonly restoreAccuracyCircle = (): void => {
+    if (!this.lastPosition || this.map.getSource(this.accuracyCircleId)) return;
+    const { longitude, latitude, accuracy } = this.lastPosition.coords;
+    this.renderAccuracyCircle([longitude, latitude], accuracy);
+  };
+
+  /**
    * Accuracy halo as a GeoJSON circle. Drawn in metres via circle-radius stops so it
    * stays geographically honest across zooms — a fixed pixel radius would imply far
    * better precision than the fix actually has when zoomed in.
    */
   private renderAccuracyCircle(lngLat: [number, number], accuracyM: number): void {
-    if (!Number.isFinite(accuracyM) || accuracyM <= 0) return;
-    if (!this.map.isStyleLoaded()) return;
+    if (!Number.isFinite(accuracyM) || accuracyM <= 0) {
+      // A fix with no usable accuracy must not leave the last one's halo behind, drawn
+      // somewhere the dot no longer is.
+      this.removeAccuracyCircle();
+      return;
+    }
 
     const data: FeatureCollection = {
       type: 'FeatureCollection',
@@ -230,13 +249,23 @@ export class LocationController {
       ],
     };
 
+    // Moving the halo is not gated on isStyleLoaded(): that is false whenever any tile is
+    // still loading — which it is just after each fix's recentre — so gating on it left
+    // the halo behind while the dot (a DOM marker, never gated) moved on.
     const existing = this.map.getSource(this.accuracyCircleId);
     if (existing && existing.type === 'geojson') {
       (existing as maplibregl.GeoJSONSource).setData(data);
       return;
     }
 
-    this.map.addSource(this.accuracyCircleId, { type: 'geojson', data });
+    // Adding one does need the style itself in place (not its tiles) — MapLibre throws
+    // until it is, mid theme switch for one. The `styledata` that ends that wait runs
+    // restoreAccuracyCircle, which comes back here.
+    try {
+      this.map.addSource(this.accuracyCircleId, { type: 'geojson', data });
+    } catch {
+      return;
+    }
     this.map.addLayer({
       id: this.accuracyCircleId,
       type: 'circle',

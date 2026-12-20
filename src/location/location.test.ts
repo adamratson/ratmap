@@ -56,7 +56,47 @@ function fakeMap(zoom = 6) {
     removeSource: vi.fn(),
     removeLayer: vi.fn(),
     isStyleLoaded: vi.fn().mockReturnValue(true),
+    on: vi.fn(),
   } as unknown as MLMap;
+}
+
+/**
+ * A map that keeps the sources it is given, can be put mid style-load, and fires
+ * `styledata`: enough to follow the accuracy halo across fixes and style swaps.
+ */
+function styleMap() {
+  const sources = new Map<string, { type: 'geojson'; setData: ReturnType<typeof vi.fn> }>();
+  const listeners: Array<() => void> = [];
+  const state = { styleLoaded: true, tilesLoading: false };
+  const map = {
+    ...fakeMap(),
+    addSource: vi.fn((id: string) => {
+      if (!state.styleLoaded) throw new Error('Style is not done loading.');
+      sources.set(id, { type: 'geojson', setData: vi.fn() });
+    }),
+    getSource: vi.fn((id: string) => sources.get(id)),
+    // MapLibre's own answer: false while any tile is still loading.
+    isStyleLoaded: vi.fn(() => state.styleLoaded && !state.tilesLoading),
+    on: vi.fn((event: string, cb: () => void) => {
+      if (event === 'styledata') listeners.push(cb);
+    }),
+  } as unknown as MLMap;
+  return {
+    map,
+    state,
+    sources,
+    /** A replacement style lands: the old one's sources are gone. */
+    async swapStyle() {
+      sources.clear();
+      state.styleLoaded = true;
+      for (const cb of listeners) cb();
+      await Promise.resolve();
+    },
+  };
+}
+
+function haloCentre(source: { setData: ReturnType<typeof vi.fn> }): unknown {
+  return source.setData.mock.lastCall?.[0].features[0].geometry.coordinates;
 }
 
 function position(lat = 56.8, lng = -4.5, accuracy = 20): GeolocationPosition {
@@ -284,5 +324,49 @@ describe('LocationController heading', () => {
     expect((markerInstances[0].element as HTMLElement).classList.contains('has-heading')).toBe(
       true,
     );
+  });
+});
+
+describe('LocationController accuracy halo', () => {
+  it('moves with the dot while tiles are still loading', () => {
+    const { callbacks } = stubGeolocation();
+    const { map, state, sources } = styleMap();
+    new LocationController({ map }).start();
+    callbacks.success!(position(56.8, -4.5));
+    expect(sources.has('user-location-accuracy')).toBe(true);
+
+    // Each fix recentres the map, so the next one usually lands with tiles in flight.
+    state.tilesLoading = true;
+    callbacks.success!(position(56.9, -4.4));
+
+    expect(markerInstances[0].lngLat).toEqual([-4.4, 56.9]);
+    expect(haloCentre(sources.get('user-location-accuracy')!)).toEqual([-4.4, 56.9]);
+  });
+
+  it('comes back after a style swap without waiting for the next fix', async () => {
+    const { callbacks } = stubGeolocation();
+    const { map, state, sources, swapStyle } = styleMap();
+    new LocationController({ map }).start();
+
+    // The first fix arrives while the style is still loading: nothing to add it to yet.
+    state.styleLoaded = false;
+    callbacks.success!(position(56.8, -4.5, 30));
+    expect(sources.size).toBe(0);
+
+    await swapStyle();
+
+    expect(sources.has('user-location-accuracy')).toBe(true);
+    expect(map.addLayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the old halo when a fix has no usable accuracy', () => {
+    const { callbacks } = stubGeolocation();
+    const { map } = styleMap();
+    (map.getLayer as ReturnType<typeof vi.fn>).mockReturnValue({});
+    new LocationController({ map }).start();
+    callbacks.success!(position(56.8, -4.5, 20));
+    callbacks.success!(position(56.9, -4.4, Number.NaN));
+
+    expect(map.removeSource).toHaveBeenCalledWith('user-location-accuracy');
   });
 });

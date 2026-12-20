@@ -75,14 +75,17 @@
   /* Translucent ink, so a gridline reads over the fill as well as over the panel. */
   --profile-grid: rgba(20, 23, 26, 0.14);
 
-  /* The follow screen is dark in both themes — see the comment on .route-follow. */
-  --follow-surface: #0e1114;
-  --follow-text: #e6e9ed;
-  --follow-muted: #9aa3ad;
-  --follow-track: rgba(255, 255, 255, 0.15);
-  --follow-progress: #ff5a1f;
-  --follow-on: #4ade80;
-  --follow-off: #fb7185;
+  /* The follow screen takes the app theme like the rest of the sheet. Aliases rather than
+     values, so the dark block only has to say what is not already the theme's. */
+  --follow-surface: var(--surface);
+  --follow-text: var(--text);
+  --follow-muted: var(--text-muted);
+  --follow-track: rgba(20, 23, 26, 0.12);
+  --follow-progress: var(--accent);
+  /* Status signals, green and red in both themes (plans/signature-style.md §3.2); the
+     theme's own success/danger, which already clear 4.5:1 on its surface. */
+  --follow-on: var(--success);
+  --follow-off: var(--danger);
 
   --marker-start: #15803d;
   --marker-end: #b91c1c;
@@ -193,6 +196,8 @@
   --profile-line: #e6e9ed;
   --profile-fill: rgba(230, 233, 237, 0.1);
   --profile-grid: rgba(230, 233, 237, 0.14);
+
+  --follow-track: rgba(255, 255, 255, 0.15);
 
   --marker-start: #22c55e;
   --marker-end: #f87171;
@@ -1520,7 +1525,7 @@ textarea {
 .place-delete {
   border: 0;
   background: transparent;
-  color: var(--follow-muted);
+  color: var(--text-muted);
   font-size: 1.2rem;
   line-height: 1;
   cursor: pointer;
@@ -2807,8 +2812,9 @@ textarea {
 
 /* --- Following ----------------------------------------------------------------------
    A different screen, not a variant of the planner. Used one-handed while walking, read
-   in one-second glances, often in rain and often at dusk — so: dark, large figures, and
-   only the numbers that change what you do next. */
+   in one-second glances, often in rain and often at dusk — so: large figures, and only
+   the numbers that change what you do next. It takes the app theme: the night theme is
+   the one for dusk, and a dark slab inside the day sheet fought the map around it. */
 .route-follow {
   margin: 0 -1rem calc(-1rem - env(safe-area-inset-bottom));
   padding: 1.1rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
@@ -2853,7 +2859,7 @@ textarea {
   height: 0.4rem;
   margin-top: 0.9rem;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--follow-track);
   overflow: hidden;
 }
 
@@ -2882,7 +2888,7 @@ textarea {
 .follow-waiting {
   margin: 0;
   font-size: 1.1rem;
-  color: var(--border-strong);
+  color: var(--follow-muted);
 }
 
 .follow-note {
@@ -2892,34 +2898,10 @@ textarea {
   color: var(--follow-muted);
 }
 
-/* The follow screen's surface is always the dark navy token, in both app themes (see the
-   comment on .route-follow) — the marker's halo has to match that rather than the
-   light-theme --surface it uses everywhere else, or it reads as a hole in the line. */
+/* The chart is the planner's, on the same theme surface, so it needs no colours of its
+   own here. */
 .route-follow .profile-figure {
   margin-top: 1rem;
-}
-
-.route-follow .profile-tick {
-  color: var(--follow-muted);
-}
-
-.route-follow .profile-gridline {
-  stroke: rgba(255, 255, 255, 0.14);
-}
-
-.route-follow .profile-position {
-  fill: var(--follow-progress);
-  stroke: var(--follow-surface);
-}
-
-/* The follow screen is graphite in both themes, so its chart takes the night ink
-   whatever the app theme is — the day ink would draw black on black. */
-.route-follow .profile-line {
-  stroke: var(--follow-text);
-}
-
-.route-follow .profile-area {
-  fill: var(--follow-track);
 }
 
 .route-follow .route-actions {

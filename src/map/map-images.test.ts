@@ -3,6 +3,8 @@ import type { Map as MLMap } from 'maplibre-gl';
 import { supplyMapImages } from './map-images';
 import { parkingIconId } from './parking';
 import { treePatternId } from './woodland';
+import { wetlandPatternId } from './wetland';
+import { cliffPatternId } from './cliffs';
 
 function fakeMap() {
   const resolvers: Array<(id: string) => void> = [];
@@ -16,12 +18,12 @@ function fakeMap() {
 }
 
 describe('supplyMapImages', () => {
-  it('answers a missing parking sign or tree pattern for either theme, at 2x', () => {
+  it('answers a missing parking sign or woodland, bog or cliff pattern for either theme, at 2x', () => {
     const { map, images, fire } = fakeMap();
     supplyMapImages(map);
     expect(map.setMissingStyleImageResolver).toHaveBeenCalledTimes(1);
 
-    const ids = [parkingIconId('light'), parkingIconId('dark'), treePatternId('light'), treePatternId('dark')];
+    const ids = [parkingIconId('light'), parkingIconId('dark'), treePatternId('light'), treePatternId('dark'), wetlandPatternId('light'), wetlandPatternId('dark'), cliffPatternId('light'), cliffPatternId('dark')];
     ids.forEach(fire);
     expect([...images.keys()]).toEqual(ids);
     expect(map.addImage).toHaveBeenCalledWith(treePatternId('dark'), expect.anything(), { pixelRatio: 2 });

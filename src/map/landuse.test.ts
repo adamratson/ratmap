@@ -45,6 +45,8 @@ describe('ratmapBasemapLayers', () => {
       ...plain.slice(0, plain.indexOf('landuse_park') + 1),
       'landuse_bare_rock',
       'landuse_wood_trees',
+      'landuse_wetland',
+      'landuse_wetland_tufts',
       ...plain.slice(plain.indexOf('landuse_park') + 1),
     ];
     const added = [
@@ -52,6 +54,7 @@ describe('ratmapBasemapLayers', () => {
       'buildings_outline',
       ...withRock.slice(withRock.indexOf('buildings') + 1),
     ];
+    added.splice(added.indexOf('water') + 1, 0, 'earth_cliffs');
     // The same layers, in upstream's order apart from the water lines, which move beneath
     // the water fill (tested on their own below).
     const lines = ['water_stream', 'water_river'];

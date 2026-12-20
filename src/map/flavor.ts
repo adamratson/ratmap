@@ -354,6 +354,19 @@ export interface MapInk {
    */
   woodTree: string;
   woodGround: string;
+  /**
+   * Cliffs (src/map/cliffs.ts): a line with teeth on the drop side. Dark stone by day,
+   * chalk at night, about as strong as a footpath (day 7.1:1 on open ground, 5.0 over
+   * woodland; night 6.4 and 5.7), since a crag is a hazard, not texture.
+   */
+  cliff: string;
+  /**
+   * Bog and marsh (src/map/wetland.ts): tufts over a faint wash of the water colour, so the
+   * ground reads as wet before it reads as vegetation. The tufts are day 3.4:1 on open
+   * ground, night 4.3:1; the wash is drawn at WETLAND_WASH_OPACITY.
+   */
+  wetlandMark: string;
+  wetlandWash: string;
 }
 
 const DAY_INK: MapInk = {
@@ -391,6 +404,9 @@ const DAY_INK: MapInk = {
   walkRouteText: '#62419a', // 7.7:1 on the halo
   woodTree: '#6f8e6b',
   woodGround: DAY.wood_b,
+  cliff: '#524b44',
+  wetlandMark: '#5f8296',
+  wetlandWash: DAY.water,
 };
 
 // Contrast against night earth (#161a1f): path 6.3:1, contour label 6.9:1, straight legs
@@ -433,6 +449,9 @@ const NIGHT_INK: MapInk = {
   walkRouteText: '#b9a0e8', // 8.4:1 on the halo
   woodTree: '#4a6a55',
   woodGround: NIGHT.wood_b,
+  cliff: '#a39b8f',
+  wetlandMark: '#5d8398',
+  wetlandWash: NIGHT.water,
 };
 
 export function mapInk(theme: Theme): MapInk {

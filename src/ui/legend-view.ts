@@ -2,6 +2,8 @@ import type { MapInk } from '../map/flavor';
 import { SAC_GRADES, sacCssColor } from '../overlays/sac';
 import { TERRAIN_FEATURE_KINDS, terrainSwatch } from '../overlays/terrain-features';
 import { woodlandSwatch } from '../map/woodland';
+import { wetlandSwatch } from '../map/wetland';
+import { cliffSwatch } from '../map/cliffs';
 import { LANDMARK_KINDS, landmarkSwatch } from '../overlays/landmarks';
 import { HUTS_WATER_LEGEND, hutsWaterSwatch } from '../overlays/huts-water';
 import { ROUTES_LEGEND, routeSwatch } from '../overlays/routes';
@@ -152,6 +154,11 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
         'Every 50 m, heavier and labelled.',
       )}
       ${legendRow(
+        cliffSwatch(ink),
+        'Cliff',
+        'From zoom 13. The teeth hang down the drop, as mapped in OpenStreetMap.',
+      )}
+      ${legendRow(
         '<div class="legend-hillshade-swatch"></div>',
         'Hillshade',
         'Shaded relief in downloaded regions. Fades out at close zoom.',
@@ -161,7 +168,7 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
     <div class="legend-section">
       <h3>Ground surface</h3>
       <p class="legend-note">
-        Scree, shingle and rock outcrops from OpenStreetMap. Coverage is partial.
+        Ground surface from OpenStreetMap. Coverage is partial.
       </p>
       ${TERRAIN_FEATURE_KINDS.map((entry) =>
         legendRow(
@@ -174,6 +181,11 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
         woodlandSwatch(ink),
         'Woodland',
         'Trees from zoom 14. Natural woods and plantations alike.',
+      )}
+      ${legendRow(
+        wetlandSwatch(ink),
+        'Bog or marsh',
+        'Wet ground, from zoom 13. Coverage is partial: no symbol does not mean dry.',
       )}
     </div>
 

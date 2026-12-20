@@ -1,7 +1,7 @@
 import type { LayerSpecification } from 'maplibre-gl';
-import { parseHex } from '../overlays/terrain-features';
 import type { Theme } from '../ui/theme';
 import { mapInk, type MapInk } from './flavor';
+import { drawImage, onTiledMark, type HandDrawnImage } from './hand-drawn';
 
 // Tree symbols scattered over woodland once you are close enough to walk it, as a paper
 // hill map prints them.
@@ -17,11 +17,8 @@ import { mapInk, type MapInk } from './flavor';
 // Galloway's forests are almost all `forest`, Glen Affric's pinewoods mostly `wood`), and
 // carries nothing else on them — no `leaf_type` — so one tree stands for every kind.
 
-/** Tile edge in CSS px. The image is rendered at PIXEL_RATIO times this. */
+/** Tile edge in CSS px. */
 const TILE_SIZE = 28;
-const PIXEL_RATIO = 2;
-/** Samples per pixel edge, for antialiasing without a canvas. */
-const SUPERSAMPLE = 4;
 
 /**
  * Where each tree stands in the tile, in CSS px: two trees, half a tile apart each way, so
@@ -50,55 +47,19 @@ export function treePatternId(theme: Theme): string {
   return `ratmap-trees-${theme}`;
 }
 
-/** Whether a point (CSS px, tile-relative) falls on any tree, wrapping at the tile edge. */
-function onTree(x: number, y: number): boolean {
-  for (const [tx, ty] of TREES) {
-    for (const ox of [-TILE_SIZE, 0, TILE_SIZE]) {
-      for (const oy of [-TILE_SIZE, 0, TILE_SIZE]) {
-        const dx = x - (tx + ox);
-        const dy = y - (ty + oy);
-        if (Math.hypot(dx, dy - CROWN_CENTRE_Y) <= CROWN_RADIUS) return true;
-        if (Math.abs(dx) <= TRUNK_HALF_WIDTH && dy >= 0 && dy <= TRUNK_BOTTOM_Y) return true;
-      }
-    }
-  }
-  return false;
+/** One tree, at (dx, dy) CSS px from where it stands. */
+function onTree(dx: number, dy: number): boolean {
+  if (Math.hypot(dx, dy - CROWN_CENTRE_Y) <= CROWN_RADIUS) return true;
+  return Math.abs(dx) <= TRUNK_HALF_WIDTH && dy >= 0 && dy <= TRUNK_BOTTOM_Y;
 }
 
-/**
- * RGBA pixels for the seamlessly tiling tree pattern, in the theme's tree ink. Built by
- * hand rather than on a canvas so it needs no DOM and is the same bytes everywhere (see
- * stippleImage). Straight (not premultiplied) alpha, as addImage expects.
- */
-export function treePatternImage(ink: MapInk): { width: number; height: number; data: Uint8ClampedArray } {
-  const [r, g, b] = parseHex(ink.woodTree);
-  const px = TILE_SIZE * PIXEL_RATIO;
-  const data = new Uint8ClampedArray(px * px * 4);
-  const samples = SUPERSAMPLE * SUPERSAMPLE;
-
-  for (let y = 0; y < px; y++) {
-    for (let x = 0; x < px; x++) {
-      let covered = 0;
-      for (let sy = 0; sy < SUPERSAMPLE; sy++) {
-        for (let sx = 0; sx < SUPERSAMPLE; sx++) {
-          const u = (x + (sx + 0.5) / SUPERSAMPLE) / PIXEL_RATIO;
-          const v = (y + (sy + 0.5) / SUPERSAMPLE) / PIXEL_RATIO;
-          if (onTree(u, v)) covered++;
-        }
-      }
-      if (covered === 0) continue;
-      const at = (y * px + x) * 4;
-      data[at] = r;
-      data[at + 1] = g;
-      data[at + 2] = b;
-      data[at + 3] = Math.round((covered / samples) * 255);
-    }
-  }
-  return { width: px, height: px, data };
+/** RGBA pixels for the seamlessly tiling tree pattern, in the theme's tree ink. */
+export function treePatternImage(ink: MapInk): HandDrawnImage {
+  return drawImage(TILE_SIZE, TILE_SIZE, ink.woodTree, (x, y) => onTiledMark(x, y, TILE_SIZE, TREES, onTree));
 }
 
 /** The tree pattern for a missing image id, or null if the id is not one of ours. */
-export function treePatternFor(id: string): ReturnType<typeof treePatternImage> | null {
+export function treePatternFor(id: string): HandDrawnImage | null {
   for (const theme of ['light', 'dark'] as const) {
     if (id === treePatternId(theme)) return treePatternImage(mapInk(theme));
   }

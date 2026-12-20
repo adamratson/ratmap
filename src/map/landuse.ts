@@ -4,6 +4,8 @@ import type { Theme } from '../ui/theme';
 import { BUILDING_OUTLINE, RIVER_INK, ROAD_CLASS_FILL, STREAM_INK, ratmapFlavor } from './flavor';
 import { PROTOMAPS_HUTS_WATER_KINDS } from '../overlays/huts-water';
 import { woodlandTreesLayer } from './woodland';
+import { wetlandLayers } from './wetland';
+import { cliffLayer } from './cliffs';
 
 /**
  * @protomaps/basemaps' own id for the settlement layer (city/town/village/hamlet, styled
@@ -176,9 +178,10 @@ function withoutHutsWater(pois: LayerSpecification): LayerSpecification {
 
 /**
  * Protomaps' generated basemap layers, in ratmap's flavour, with what upstream leaves
- * unpainted spliced back in: the bare-rock fill and the woodland's trees (woodland.ts)
- * right after `landuse_park` (same source-layer, same z-order as the rest of the landuse
- * fills, under roads and labels), and an outline right after the `buildings` fill. Roads are widened and main roads
+ * unpainted spliced back in: the bare-rock fill, the woodland's trees (woodland.ts) and
+ * the bog (wetland.ts) right after `landuse_park` (same source-layer, same z-order as the
+ * rest of the landuse fills, under roads and labels), the cliffs (cliffs.ts) just above
+ * the water, and an outline right after the `buildings` fill. Roads are widened and main roads
  * coloured by class (see {@link ROAD_WIDTHS}).
  * Drop-in replacement for `@protomaps/basemaps`' own `layers()`.
  *
@@ -197,7 +200,13 @@ export function ratmapBasemapLayers(
   // Guarded, like the outline below: with no park layer (labelsOnly) the rock and the
   // trees would land at position 0, ground drawn into a set that asked for none.
   if (parkIndex >= 0) {
-    generated.splice(parkIndex + 1, 0, bareRockLayer(source, flavor), woodlandTreesLayer(source, theme));
+    generated.splice(
+      parkIndex + 1,
+      0,
+      bareRockLayer(source, flavor),
+      woodlandTreesLayer(source, theme),
+      ...wetlandLayers(source, theme),
+    );
   }
   const buildingsIndex = generated.findIndex((layer) => layer.id === 'buildings');
   // A fill-less outline layer at position 0 would draw every footprint's edge with no
@@ -211,9 +220,15 @@ export function ratmapBasemapLayers(
   }
   const poisIndex = generated.findIndex((layer) => layer.id === 'pois');
   if (poisIndex >= 0) generated[poisIndex] = withoutHutsWater(generated[poisIndex]);
-  return waterLinesUnderWater(generated).map((layer) =>
+  const layers = waterLinesUnderWater(generated).map((layer) =>
     retuneWater(retuneRoad(layer, theme), theme),
   );
+  // Cliffs just above the water fill: over the ground, the contours included (they are
+  // over-ground, see isOverGroundLayer), but under everything built and every path. A sea
+  // cliff's line may run along the shore, and is drawn over the sea there.
+  const waterIndex = layers.findIndex((layer) => layer.id === 'water');
+  if (waterIndex >= 0) layers.splice(waterIndex + 1, 0, cliffLayer(source, theme));
+  return layers;
 }
 
 /** The stream and river centreline layers, which run on through every lake they feed. */

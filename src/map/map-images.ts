@@ -1,12 +1,15 @@
 import type { Map as MLMap } from 'maplibre-gl';
 import { parkingImageFor } from './parking';
 import { treePatternFor } from './woodland';
+import { wetlandPatternFor } from './wetland';
+import { cliffPatternFor } from './cliffs';
 
-/** Every image this file supplies is drawn at 2x (parking.ts, woodland.ts). */
+/** Every image this file supplies is drawn at 2x (parking.ts, hand-drawn.ts). */
 const PIXEL_RATIO = 2;
 
 /**
- * Supply the map's hand-drawn images — the car park sign, the woodland tree pattern —
+ * Supply the map's hand-drawn images — the car park sign, and the woodland, bog and cliff
+ * patterns —
  * whenever a style asks for one. Their layers live in the basemap's own layer set (the
  * global style and every downloaded region's copy), so the images have to survive every
  * style replacement; a missing-image resolver covers each one without the theme swap or
@@ -21,7 +24,7 @@ const PIXEL_RATIO = 2;
 export function supplyMapImages(map: MLMap): void {
   map.setMissingStyleImageResolver((id) => {
     if (map.hasImage(id)) return;
-    const image = parkingImageFor(id) ?? treePatternFor(id);
+    const image = parkingImageFor(id) ?? treePatternFor(id) ?? wetlandPatternFor(id) ?? cliffPatternFor(id);
     if (image) map.addImage(id, image as never, { pixelRatio: PIXEL_RATIO });
   });
 }

@@ -81,6 +81,20 @@ export const FLICK_PROJECTION_MS = 120;
 const DRAG_SLOP_PX = 4;
 
 /**
+ * The same, for a press that began on something tappable — a button, a list row, a
+ * switch. More room, because a drag that passes it takes the press away from the control
+ * (the sheet claims the pointer), and a tap a finger rolled a few pixels must still land.
+ * Near what iOS allows a touch before it turns a tap in a list into a scroll.
+ */
+const CONTROL_DRAG_SLOP_PX = 10;
+
+/** Pressed things that are tapped, and so may still start a drag once it is clear. */
+const TAPPABLE = 'button, a, label, summary, [role="button"]';
+
+/** Things a finger works inside — typing, choosing — where a drag must never take over. */
+const FIELDS = 'input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable]';
+
+/**
  * Which detent a drag should settle on.
  *
  * Pure, and separated out because it is the only part of dragging with a right answer
@@ -161,6 +175,13 @@ export class BottomSheet {
    */
   private appliedOffset: number | null = null;
 
+  /**
+   * A finger in the scrolling body, before its first move has said whose it is: `sheet`
+   * when it moves down with the body already at its top, `scroll` otherwise. Null outside
+   * the body, where the sheet's own `touch-action: none` leaves every drag to the sheet.
+   */
+  private touch: { startY: number; owner: 'undecided' | 'sheet' | 'scroll' } | null = null;
+
   private dragging = false;
   private pointerId: number | null = null;
   private startY = 0;
@@ -169,6 +190,8 @@ export class BottomSheet {
   private lastTime = 0;
   private velocity = 0;
   private passedSlop = false;
+  /** This drag's slop: {@link DRAG_SLOP_PX}, or more from a control. */
+  private slop = DRAG_SLOP_PX;
 
   constructor(options: BottomSheetOptions) {
     this.element = options.element;
@@ -212,6 +235,10 @@ export class BottomSheet {
     this.element.addEventListener('pointermove', (event) => this.onPointerMove(event));
     this.element.addEventListener('pointerup', (event) => this.onPointerUp(event));
     this.element.addEventListener('pointercancel', (event) => this.onPointerUp(event));
+    // Not passive: the move that decides a drag in a list is the sheet's has to be able to
+    // stop the browser scrolling it (see onTouchMove).
+    this.element.addEventListener('touchstart', (event) => this.onTouchStart(event), { passive: true });
+    this.element.addEventListener('touchmove', (event) => this.onTouchMove(event), { passive: false });
 
     this.applyDetent('peek', false, false);
   }
@@ -346,17 +373,51 @@ export class BottomSheet {
   /**
    * Whether a press here should drag the sheet.
    *
-   * Not on a control — the peek row is full of them, and a search field that pans the
-   * sheet instead of taking focus is worse than no drag at all. Not inside a body that is
-   * scrolled, either: there, the scroll is what the finger is asking for.
+   * Not on a field — a search box that pans the sheet instead of taking focus is worse
+   * than no drag at all. Buttons and list rows, though, yes, once the finger has plainly
+   * moved ({@link CONTROL_DRAG_SLOP_PX}): a view is mostly rows, and refusing every drag
+   * that began on one left a long list nowhere to pull the sheet down from. Not inside a
+   * body that is scrolled, either: there, the scroll is what the finger is asking for.
    */
   private canDragFrom(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
-    if (target.closest('input, button, a, select, textarea, label')) return false;
+    if (target.closest(FIELDS)) return false;
     // Something that reads a finger's drag itself, such as the profile chart.
     if (target.closest('[data-claims-drag]')) return false;
     if (this.scroller.contains(target) && this.scroller.scrollTop > 0) return false;
     return true;
+  }
+
+  private onTouchStart(event: TouchEvent): void {
+    this.touch =
+      event.touches.length === 1 && event.target instanceof Node && this.scroller.contains(event.target)
+        ? { startY: event.touches[0].clientY, owner: 'undecided' }
+        : null;
+  }
+
+  /**
+   * A drag down on a list that is already at its top moves the sheet, as it would anywhere
+   * else on it. The browser owns a drag inside the scrolling body: it scrolls it, and the
+   * moment it starts — to scroll, or to find there is nothing above to scroll to — it
+   * cancels the pointer, and the sheet's drag with it. So the list's top was a dead end:
+   * pulling down there did nothing at all, and the only way to close a long view was the
+   * grip or the peek row.
+   *
+   * Decided once, on the first move. Down from the top, the move is kept from the browser
+   * and the drag is the sheet's; anything else — up, or down a list scrolled part-way —
+   * is the list's, and the sheet lets go of it.
+   */
+  private onTouchMove(event: TouchEvent): void {
+    const touch = this.touch;
+    if (!touch || event.touches.length !== 1) return;
+    if (touch.owner === 'undecided') {
+      const dy = event.touches[0].clientY - touch.startY;
+      if (dy === 0) return;
+      touch.owner = dy > 0 && this.scroller.scrollTop <= 0 ? 'sheet' : 'scroll';
+      // onPointerMove waits for this answer, so the sheet has not moved yet to put back.
+      if (touch.owner === 'scroll') this.dragging = false;
+    }
+    if (touch.owner === 'sheet' && event.cancelable) event.preventDefault();
   }
 
   private onPointerDown(event: PointerEvent): void {
@@ -367,6 +428,8 @@ export class BottomSheet {
 
     this.dragging = true;
     this.passedSlop = false;
+    this.slop =
+      event.target instanceof Element && event.target.closest(TAPPABLE) ? CONTROL_DRAG_SLOP_PX : DRAG_SLOP_PX;
     this.pointerId = event.pointerId;
     this.startY = this.lastY = event.clientY;
     this.startOffset = this.offsets()[this.current];
@@ -377,10 +440,13 @@ export class BottomSheet {
 
   private onPointerMove(event: PointerEvent): void {
     if (!this.dragging || event.pointerId !== this.pointerId) return;
+    // A finger in the body: whose drag it is comes with the touchmove that follows this
+    // pointermove (onTouchMove). Moving first would shift the sheet under a list scroll.
+    if (event.pointerType === 'touch' && this.touch?.owner === 'undecided') return;
 
     const delta = event.clientY - this.startY;
     if (!this.passedSlop) {
-      if (Math.abs(delta) < DRAG_SLOP_PX) return;
+      if (Math.abs(delta) < this.slop) return;
       this.passedSlop = true;
       // Claimed only once this is definitely a drag, so a tap on the sheet still reaches
       // whatever it landed on.
@@ -395,6 +461,11 @@ export class BottomSheet {
     const offsets = this.offsets();
     const clamped = Math.min(offsets.peek, Math.max(offsets.full, this.startOffset + delta));
     this.element.style.transform = `translateY(${clamped}px)`;
+    // Recorded, as applyDetent records its own: a drag that ends back on the detent it
+    // started from has to be put back there, and with the detent's offset still on record
+    // as written, applyDetent took the snap for no change and left the sheet where the
+    // finger let go of it.
+    this.appliedOffset = clamped;
   }
 
   private onPointerUp(event: PointerEvent): void {

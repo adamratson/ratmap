@@ -156,6 +156,125 @@ describe('BottomSheet', () => {
     expect(transform()).toBe('translateY(280px)');
   });
 
+  describe('a drag that starts in a list', () => {
+    /**
+     * A finger in the sheet's body, as a browser reports it: each move as a pointermove
+     * then a touchmove. Returns whether the browser was told not to scroll.
+     */
+    function finger(target: Element) {
+      container.setPointerCapture = () => {};
+      container.releasePointerCapture = () => {};
+      let y = 0;
+      // A tenth of a second a move: slow enough that no release reads as a flick.
+      let time = 0;
+      const pointer = (type: string, clientY: number) => {
+        const event = new MouseEvent(type, { bubbles: true, clientY }) as MouseEvent & { pointerId: number };
+        Object.defineProperty(event, 'pointerId', { value: 1 });
+        Object.defineProperty(event, 'pointerType', { value: 'touch' });
+        Object.defineProperty(event, 'timeStamp', { value: (time += 100) });
+        target.dispatchEvent(event);
+      };
+      const touch = (type: string, clientY: number) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [{ clientY }] });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      return {
+        down(at: number) {
+          y = at;
+          pointer('pointerdown', y);
+          touch('touchstart', y);
+        },
+        move(by: number) {
+          y += by;
+          pointer('pointermove', y);
+          return touch('touchmove', y);
+        },
+        up() {
+          pointer('pointerup', y);
+          touch('touchend', y);
+        },
+      };
+    }
+
+    function openOnAList() {
+      heights['.sheet-peek'] = 100;
+      heights['.sheet-body'] = 300;
+      const sheet = new BottomSheet({ element: container });
+      sheet.open('content');
+      // A list of rows a finger lands on: labels, like the Layers switches.
+      sheet.body.innerHTML = '<label class="row">Contours <input type="checkbox"></label>';
+      return { sheet, row: sheet.body.querySelector('.row')! };
+    }
+
+    it('moves the sheet when pulled down with the list at its top, even from a row', () => {
+      const { row } = openOnAList();
+      const before = transform();
+      const f = finger(row);
+      f.down(500);
+
+      expect(f.move(30)).toBe(true); // the browser is kept from scrolling
+      f.move(30);
+
+      expect(transform()).not.toBe(before);
+      expect(transform()).toBe(`translateY(${280 + 60}px)`);
+    });
+
+    it('leaves the list to scroll when pushed up, and does not move the sheet', () => {
+      const { row } = openOnAList();
+      const before = transform();
+      const f = finger(row);
+      f.down(500);
+
+      expect(f.move(-30)).toBe(false);
+      f.move(-30);
+      f.up();
+
+      expect(transform()).toBe(before);
+    });
+
+    it('leaves a list scrolled part-way to scroll back, when pulled down', () => {
+      const { row } = openOnAList();
+      container.querySelector('.sheet-scroll')!.scrollTop = 120;
+      const before = transform();
+      const f = finger(row);
+      f.down(500);
+
+      expect(f.move(30)).toBe(false);
+      f.move(30);
+
+      expect(transform()).toBe(before);
+    });
+
+    it('puts the sheet back where it was after a pull too short to close it', () => {
+      const { row } = openOnAList();
+      const before = transform();
+      const f = finger(row);
+      f.down(500);
+      f.move(20);
+      f.move(20);
+      expect(transform()).not.toBe(before);
+
+      // Slowly, so there is no flick to carry it on.
+      f.up();
+
+      expect(transform()).toBe(before);
+    });
+
+    it('never starts from a text field', () => {
+      const { sheet } = openOnAList();
+      sheet.body.innerHTML = '<input type="text" class="field">';
+      const before = transform();
+      const f = finger(sheet.body.querySelector('.field')!);
+      f.down(500);
+      f.move(30);
+      f.move(30);
+
+      expect(transform()).toBe(before);
+    });
+  });
+
   it('leaves a drag to what claims it, such as the elevation chart', () => {
     const sheet = new BottomSheet({ element: container });
     sheet.open('content');

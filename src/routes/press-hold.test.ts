@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { PRESS_HOLD_MS, PRESS_HOLD_SLOP_PX, onPressHold } from './press-hold';
 

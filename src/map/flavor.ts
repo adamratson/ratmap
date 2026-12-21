@@ -347,7 +347,7 @@ export interface MapInk {
   walkRouteTint: string;
   walkRouteText: string;
   /**
-   * Woodland (src/map/woodland.ts): the trees scattered over it from z14, a darker green
+   * Woodland (src/map/woodland.ts): the trees scattered over it from z13, a darker green
    * of the wood fill, and that fill itself (the flavour's own `wood_b`, so the legend's
    * swatch cannot drift from the map). Kept quiet, under the index contours: day 2.1:1
    * on the wood fill and 2.3:1 on the forest fill, night 2.6:1 on both.

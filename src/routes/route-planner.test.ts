@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { MapMouseEvent, Map as MLMap } from 'maplibre-gl';
 import type { Region } from '../regions/manifest';

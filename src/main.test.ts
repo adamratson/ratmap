@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // main.ts runs its bootstrap as module-level side effects (map construction, protocol

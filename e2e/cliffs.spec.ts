@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import type { Map as MLMap } from 'maplibre-gl';
 import { gotoApp } from './helpers';
 

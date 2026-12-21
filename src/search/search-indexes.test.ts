@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The real SQLite runtime cannot load outside a browser (3.41.2 has no Node build), so this

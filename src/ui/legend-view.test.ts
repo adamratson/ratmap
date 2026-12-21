@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { mapInk } from '../map/flavor';
 import { SAC_GRADES } from '../overlays/sac';

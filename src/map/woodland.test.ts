@@ -18,26 +18,24 @@ function pixel(image: ReturnType<typeof treePatternImage>, x: number, y: number)
 describe('treePatternImage', () => {
   const image = treePatternImage(mapInk('light'));
 
-  it('is a 28 px tile at 2x', () => {
-    expect([image.width, image.height]).toEqual([56, 56]);
-    expect(image.data).toHaveLength(56 * 56 * 4);
+  it('is a 112 px tile at 2x', () => {
+    expect([image.width, image.height]).toEqual([224, 224]);
+    expect(image.data).toHaveLength(224 * 224 * 4);
   });
 
   it('draws each tree solid in the tree ink, crown and trunk', () => {
-    // First tree at (7, 7) CSS px: crown centred 1.2 px above, trunk below.
-    expect(pixel(image, 14, 11)).toEqual([0x6f, 0x8e, 0x6b, 255]); // crown
-    expect(pixel(image, 14, 19)[3]).toBeGreaterThan(0); // trunk
-    expect(pixel(image, 42, 39)).toEqual([0x6f, 0x8e, 0x6b, 255]); // second tree's crown
+    // Trees stand at these CSS px: the crown is centred 2 px above, the trunk hangs below.
+    for (const [x, y] of [[24, 30], [82, 18], [44, 88], [98, 72]]) {
+      expect(pixel(image, x * 2, (y - 2) * 2)).toEqual([0x6f, 0x8e, 0x6b, 255]);
+      expect(pixel(image, x * 2, (y + 4) * 2)).toEqual([0x6f, 0x8e, 0x6b, 255]);
+    }
   });
 
-  it('leaves the ground between trees clear, so the wood fill shows through', () => {
-    expect(pixel(image, 42, 14)[3]).toBe(0);
-    expect(pixel(image, 14, 42)[3]).toBe(0);
-    expect(pixel(image, 0, 0)[3]).toBe(0);
-    const covered = Array.from({ length: image.width * image.height }, (_, i) => image.data[i * 4 + 3]).filter(
-      (alpha) => alpha > 0,
-    ).length;
-    expect(covered / (image.width * image.height)).toBeLessThan(0.1);
+  it('stays sparse: under 2.5% of the wood is tree, the rest clear', () => {
+    let covered = 0;
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i] > 0) covered++;
+    expect(covered).toBeGreaterThan(0);
+    expect(covered / (image.width * image.height)).toBeLessThan(0.025);
   });
 
   it('tiles without a seam: opposite edges match', () => {
@@ -50,20 +48,20 @@ describe('treePatternImage', () => {
   });
 
   it('draws the night trees in the night ink', () => {
-    expect(pixel(treePatternImage(mapInk('dark')), 14, 11)).toEqual([0x4a, 0x6a, 0x55, 255]);
+    expect(pixel(treePatternImage(mapInk('dark')), 48, 56)).toEqual([0x4a, 0x6a, 0x55, 255]);
   });
 });
 
 describe('treePatternFor', () => {
   it('answers either theme and nothing else', () => {
-    expect(treePatternFor(treePatternId('light'))?.width).toBe(56);
-    expect(treePatternFor(treePatternId('dark'))?.width).toBe(56);
+    expect(treePatternFor(treePatternId('light'))?.width).toBe(224);
+    expect(treePatternFor(treePatternId('dark'))?.width).toBe(224);
     expect(treePatternFor('ratmap-parking-light')).toBeNull();
   });
 });
 
 describe('woodlandTreesLayer', () => {
-  it('patterns both woodland kinds from z14, fading in by z15', () => {
+  it('patterns both woodland kinds from z13, fading in by z14', () => {
     const layer = woodlandTreesLayer('basemap', 'dark');
     expect(layer).toMatchObject({
       type: 'fill',
@@ -73,7 +71,7 @@ describe('woodlandTreesLayer', () => {
       filter: ['in', ['get', 'kind'], ['literal', ['wood', 'forest']]],
       paint: {
         'fill-pattern': treePatternId('dark'),
-        'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1],
       },
     });
   });

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Condition, StatusCentre } from '../ui/status';
 import { reportUncaughtErrors } from './error-reporting';

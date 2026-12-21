@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { magneticField } from '../location/declination';
 import { gridConvergence, nationalGrid } from '../print/grid';

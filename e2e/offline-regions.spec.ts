@@ -1,5 +1,5 @@
 import type { Map as MLMap } from 'maplibre-gl';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import {
   clearOpfs,
   clearConditions,
@@ -74,32 +74,39 @@ test.describe('offline regions', () => {
     }
   });
 
-  test('downloads every artifact the manifest declares, into OPFS', async ({ page }) => {
-    await openRegionsSheet(page);
-    await downloadTestRegion(page);
+  // From the real bucket, unlike every other download in the suite (e2e/local-region.ts):
+  // the one check that the bucket itself still answers ranges, CORS and ETags the way the
+  // downloader needs.
+  test.describe('from the real bucket', () => {
+    test.use({ localRegion: false });
 
-    const files = await listOpfs(page);
+    test('downloads every artifact the manifest declares, into OPFS', async ({ page }) => {
+      await openRegionsSheet(page);
+      await downloadTestRegion(page);
 
-    // C16: artifacts are open-ended, so the expectation comes from the manifest the app
-    // itself downloaded against — the copy it saved in OPFS — not from a list of kinds here.
-    // A hardcoded list is how this test broke once already: it knew basemap, terrain and
-    // contours, and failed the day the catalogue added avalanche, paths and sac.
-    const declared = await page.evaluate(async (name) => {
-      // The copy the app saved for offline starts (src/regions/manifest.ts), in OPFS.
-      const root = await navigator.storage.getDirectory();
-      const dir = await root.getDirectoryHandle('app-data');
-      const text = await (await (await dir.getFileHandle('region-manifest.json')).getFile()).text();
-      const manifest = JSON.parse(text) as {
-        regions: Array<{ name: string; artifacts: Array<{ filename: string; bytes: number }> }>;
-      };
-      return manifest.regions.find((r) => r.name === name)?.artifacts ?? [];
-    }, TEST_REGION);
-    expect(declared.length).toBeGreaterThan(0);
+      const files = await listOpfs(page);
 
-    // Every declared artifact is in OPFS, complete to the byte, under its manifest
-    // filename — which is the C3 guarantee (FileSource.getKey() is the file name, so the
-    // name is the registry key) — and nothing else is.
-    expect(files).toEqual(declared.map((a) => `${a.filename}: ${a.bytes}`).sort());
+      // C16: artifacts are open-ended, so the expectation comes from the manifest the app
+      // itself downloaded against — the copy it saved in OPFS — not from a list of kinds here.
+      // A hardcoded list is how this test broke once already: it knew basemap, terrain and
+      // contours, and failed the day the catalogue added avalanche, paths and sac.
+      const declared = await page.evaluate(async (name) => {
+        // The copy the app saved for offline starts (src/regions/manifest.ts), in OPFS.
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle('app-data');
+        const text = await (await (await dir.getFileHandle('region-manifest.json')).getFile()).text();
+        const manifest = JSON.parse(text) as {
+          regions: Array<{ name: string; artifacts: Array<{ filename: string; bytes: number }> }>;
+        };
+        return manifest.regions.find((r) => r.name === name)?.artifacts ?? [];
+      }, TEST_REGION);
+      expect(declared.length).toBeGreaterThan(0);
+
+      // Every declared artifact is in OPFS, complete to the byte, under its manifest
+      // filename — which is the C3 guarantee (FileSource.getKey() is the file name, so the
+      // name is the registry key) — and nothing else is.
+      expect(files).toEqual(declared.map((a) => `${a.filename}: ${a.bytes}`).sort());
+    });
   });
 
   test('leaves no stray writable swap files behind', async ({ page }) => {

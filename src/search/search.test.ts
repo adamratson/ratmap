@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 // The wasm module can't load under jsdom, and this file only exercises the pure query

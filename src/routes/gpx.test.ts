@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { legSpans, parseGeoJson, parseGpx, parseRouteFile, RATMAP_GPX_NS, toGeoJson, toGpx } from './gpx';
 import { pathLengthMetres, type LngLat } from './geo';

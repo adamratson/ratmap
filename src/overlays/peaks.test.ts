@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { Map as MLMap, PointLike } from 'maplibre-gl';
 import {

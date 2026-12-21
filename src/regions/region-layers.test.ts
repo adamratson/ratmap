@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterSpecification, Map as MLMap } from 'maplibre-gl';
 import type { Region } from './manifest';

@@ -77,7 +77,19 @@ export default defineConfig(({ command, isPreview }) => ({
     },
   },
   test: {
-    environment: 'jsdom',
+    // Node by default. A test file that needs a DOM opts in with
+    // `// @vitest-environment jsdom` on its first line. Measured 2026-12-20: building jsdom
+    // took ~73% of the run, once per file, and 57 of 105 files never touch it. A new test
+    // that forgets the line usually fails straight away (`document is not defined`). The
+    // exception is code that checks for a browser API before using it, such as
+    // `typeof navigator` in opfs-store.ts or `typeof matchMedia` in route-planner.ts. Under
+    // node those checks take the "unsupported" branch, and a test can pass without
+    // exercising the code it meant to.
+    environment: 'node',
+    // Threads rather than the default forks: still a fresh environment per file, but
+    // cheaper workers. Measured 2026-12-21 on 8 cores, the whole suite: every file on
+    // jsdom with forks 12.6 s; this split with forks 8.6 s; with threads 7.5 s.
+    pool: 'threads',
     // `test/` holds the node-side tests — the ones that read built artifacts off disk.
     // They are typechecked by tsconfig.e2e.json, which is the config that has node types;
     // the app's own tsconfig deliberately does not.

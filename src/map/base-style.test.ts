@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { HillshadeLayerSpecification } from 'maplibre-gl';
 import { BASEMAP_MAX_ZOOM, BASEMAP_PMTILES_URL, GLYPHS_URL, SPRITE_URL, TERRAIN_MAX_ZOOM } from '../app/config';

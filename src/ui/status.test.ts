@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIONABLE_TOAST_MS, StatusCentre, TOAST_MS, TOAST_RESUME_MS } from './status';
 

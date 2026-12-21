@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './test';
 import {
   clearConditions,
   clearOpfs,
@@ -22,6 +22,9 @@ import {
 // 23.7 MB in total, of which
 //   andorra-basemap.pmtiles  7,101,792 bytes
 //   andorra-terrain.pmtiles  8,837,636 bytes
+// Every `route.fallback()` below passes the request on to the local copy of the region
+// (e2e/test.ts). `route.continue()` would skip that and go to the real bucket.
+//
 // downloadRegion() requests region.artifacts in manifest order, one artifact at a time.
 // That order is the manifest's, *not* alphabetical-with-basemap-first as this comment
 // claimed while the region had three artifacts: `avalanche` sorts ahead of `basemap`
@@ -83,12 +86,12 @@ test.describe('pausing a download', () => {
       const { start, end } = rangeOf(route);
       ranges.push({ start, end, phase });
       // Hold the artifact's last chunk open indefinitely. Its first chunk (below) is left
-      // to complete at real network speed, so there is always a clean window — the first
+      // to complete, so there is always a clean window — the first
       // chunk on disk, the second still pending — in which to cancel: this test needs a
       // genuinely partial `.part` file, not a lucky race against however fast the wire
       // happens to be today.
       if (end === BASEMAP_BYTES - 1 && phase === 'before') return; // never resolves
-      await route.continue();
+      await route.fallback();
     });
 
     await openRegionsSheet(page);
@@ -139,7 +142,7 @@ test.describe('pausing a download', () => {
       const { start, end } = rangeOf(route);
       if (sawRequestAfterReload && firstRangeAfterReload === null) firstRangeAfterReload = start;
       if (end === BASEMAP_BYTES - 1 && !sawRequestAfterReload) return; // held open, as above
-      await route.continue();
+      await route.fallback();
     });
 
     await openRegionsSheet(page);
@@ -203,7 +206,7 @@ test.describe('a poor connection', () => {
         firstAttemptSeen = true;
         return; // never resolves — the app's CHUNK_TIMEOUT_MS has to catch this
       }
-      await route.continue();
+      await route.fallback();
     });
 
     await openRegionsSheet(page);
@@ -236,7 +239,7 @@ test.describe('a poor connection', () => {
         await route.abort('failed');
         return;
       }
-      await route.continue();
+      await route.fallback();
     };
     await page.route(BASEMAP_URL, flaky);
     await page.route(TERRAIN_URL, flaky);
@@ -271,8 +274,9 @@ test.describe('a poor connection', () => {
     // carried on into the next artifact.
     //
     // So: let the first couple of chunks through, hold every chunk after them at the gate
-    // below, and open it only once the context is offline — at which point `continue()`
-    // fails, exactly as a connection dropping mid-transfer does.
+    // below, and open it only once the context is offline — at which point the request
+    // fails, exactly as a connection dropping mid-transfer does. (`fallback()` hands it to
+    // the local copy in e2e/local-region.ts, which fails requests while offline.)
     //
     // The app's own offline setup finishes first. Pulled mid-precache, the plug fails the
     // service worker's install too, and the app then rightly refuses Resume ("isn't set up
@@ -288,11 +292,11 @@ test.describe('a poor connection', () => {
     await page.route(REGION_FILES_URL, async (route) => {
       if (allowance > 0) {
         allowance -= 1;
-        await route.continue();
+        await route.fallback();
         return;
       }
       await gate;
-      await route.continue();
+      await route.fallback();
     });
 
     await openRegionsSheet(page);

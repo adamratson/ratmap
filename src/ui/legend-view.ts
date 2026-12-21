@@ -180,7 +180,7 @@ export function renderLegend(body: HTMLElement, ink: MapInk, place?: LegendPlace
       ${legendRow(
         woodlandSwatch(ink),
         'Woodland',
-        'Trees from zoom 14. Natural woods and plantations alike.',
+        'Trees from zoom 13. Natural woods and plantations alike.',
       )}
       ${legendRow(
         wetlandSwatch(ink),

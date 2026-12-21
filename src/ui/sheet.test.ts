@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BottomSheet } from './sheet';
 import { FLICK_PROJECTION_MS, snapDetent } from './sheet';

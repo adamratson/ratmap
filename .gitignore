@@ -35,3 +35,6 @@ blob-report
 
 # Cached OSM source extracts (hundreds of MB)
 infra/.cache
+
+# e2e copy of the test region (e2e/local-region.ts)
+e2e/.cache

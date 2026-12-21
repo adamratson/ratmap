@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Map as MLMap } from 'maplibre-gl';
 import type { LocationControllerOptions, LocationState } from './location';

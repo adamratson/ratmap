@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderRoutePanel, renderRouteStrip, renderRoutesSheet } from './routes-ui';
 import { DEFAULT_PACE_S_PER_KM, setPaceSetting, type Activity } from './activity';

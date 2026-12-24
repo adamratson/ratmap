@@ -43,8 +43,8 @@ wants() {
 
 for requested in ${ONLY//,/ }; do
   case "$requested" in
-    basemap|paths|peaks|sac|terrain|terrain-features|landmarks|detail|parking|huts|routes|access) ;;
-    *) echo "Unknown artifact kind in --only: $requested (known: basemap, paths, peaks, sac, terrain, terrain-features, landmarks, detail, parking, huts, routes, access)" >&2
+    basemap|network|paths|peaks|sac|terrain|terrain-features|landmarks|detail|parking|huts|routes|access) ;;
+    *) echo "Unknown artifact kind in --only: $requested (known: basemap, network, paths, peaks, sac, terrain, terrain-features, landmarks, detail, parking, huts, routes, access)" >&2
        exit 2 ;;
   esac
 done
@@ -247,10 +247,10 @@ HUTS_MAXZOOM="$BASEMAP_MAXZOOM"
 ROUTES_MAXZOOM="$BASEMAP_MAXZOOM"
 [ "$ROUTES_MAXZOOM" -gt 15 ] && ROUTES_MAXZOOM=15
 
-# Restricted ways open on foot: access-global.pmtiles holds z15 only, the zoom the router
-# reads the basemap's network at.
-ACCESS_MAXZOOM="$BASEMAP_MAXZOOM"
-[ "$ACCESS_MAXZOOM" -gt 15 ] && ACCESS_MAXZOOM=15
+# The zoom the router reads the network at (ROUTING_ZOOM in src/routes/router.ts), whatever
+# the basemap's own ceiling: a region whose basemap stops short of it gets the network as a
+# file of its own, below. access-global.pmtiles holds this zoom only, for the same reader.
+ROUTING_ZOOM=15
 
 # paths-global.pmtiles only holds z12-13 — it exists to fill the gap below where the
 # basemap starts carrying paths, not to duplicate it.
@@ -395,7 +395,14 @@ archive_tile_count() {
 TERRAIN_OUT="$OUT_DIR/$REGION_ID-terrain.pmtiles"
 TERRAIN_PID=""
 TERRAIN_LOG=""
-if wants basemap; then
+NETWORK_WORK=""
+cleanup() {
+  if [ -n "$TERRAIN_PID" ]; then kill "$TERRAIN_PID" 2>/dev/null || true; fi
+  if [ -n "$TERRAIN_LOG" ]; then rm -f "$TERRAIN_LOG"; fi
+  if [ -n "$NETWORK_WORK" ]; then rm -rf "$NETWORK_WORK"; fi
+}
+trap cleanup EXIT
+if wants basemap || wants network; then
   require_pinned_source "$BASEMAP_SOURCE"
 fi
 if wants terrain && [ "$WANT_TERRAIN" = 1 ]; then
@@ -403,7 +410,6 @@ if wants terrain && [ "$WANT_TERRAIN" = 1 ]; then
 fi
 if wants terrain && [ "$WANT_TERRAIN" = 1 ] && [ -z "$DRY_RUN" ]; then
   TERRAIN_LOG="$(mktemp)"
-  trap 'if [ -n "$TERRAIN_PID" ]; then kill "$TERRAIN_PID" 2>/dev/null || true; fi; rm -f "$TERRAIN_LOG"' EXIT
   rm -f "$TERRAIN_OUT.building"
   pmtiles extract "$TERRAIN_SOURCE" "$TERRAIN_OUT.building" --bbox="$BBOX" \
     --maxzoom="$TERRAIN_MAXZOOM" --download-threads="$DOWNLOAD_THREADS" > "$TERRAIN_LOG" 2>&1 &
@@ -414,6 +420,45 @@ fi
 if wants basemap; then
   echo "==> basemap"
   extract_verified "$BASEMAP_SOURCE" "$OUT_DIR/$REGION_ID-basemap.pmtiles" "$BASEMAP_MAXZOOM"
+fi
+
+# The walkable network at the zooms this region's basemap stops short of.
+#
+# A region capped at z13 or z14 drew a map and could not route on it: the router reads z15,
+# found no tiles, and answered every leg with a straight line (19 of 184 regions, found
+# 2026-12-24). Routing on z14 instead was measured and is no answer: it carries no `access`
+# tag, so private roads read as open, and 103 of 258 test legs in Scotland went a different
+# way from z15's. z13 has hardly any paths at all. The whole basemap to z15 is what the cap
+# is there to avoid.
+#
+# So the same cut of the same archive, less everything but the ways a walker can use
+# (tools/cmd/reduce-network). Cut from the pinned basemap, so that it meets a neighbour's.
+NETWORK_OUT="$OUT_DIR/$REGION_ID-network-1.pmtiles"
+if ! wants network; then
+  :
+elif [ "$BASEMAP_MAXZOOM" -ge "$ROUTING_ZOOM" ]; then
+  # Not a file this region should have, so not one to leave behind when a cap is lifted.
+  [ -n "$DRY_RUN" ] || rm -f "$NETWORK_OUT"
+  [ -n "$ONLY" ] && echo "==> walkable network: not needed (the basemap reaches z$BASEMAP_MAXZOOM)"
+else
+  echo "==> walkable network, z$((BASEMAP_MAXZOOM + 1))-$ROUTING_ZOOM"
+  NETWORK_WORK="$(mktemp -d)"
+  pmtiles extract "$BASEMAP_SOURCE" "$NETWORK_WORK/full.pmtiles" --bbox="$BBOX" \
+    --minzoom="$((BASEMAP_MAXZOOM + 1))" --maxzoom="$ROUTING_ZOOM" \
+    --download-threads="$DOWNLOAD_THREADS" $DRY_RUN
+  if [ -z "$DRY_RUN" ]; then
+    go_run reduce-network "$NETWORK_WORK/full.pmtiles" "$NETWORK_WORK/network.mbtiles" \
+      "$REGION_ID-network" "$BBOX"
+    # Before the convert, which needs room for a third copy.
+    rm -f "$NETWORK_WORK/full.pmtiles"
+    rm -f "$NETWORK_OUT.building"
+    pmtiles convert "$NETWORK_WORK/network.mbtiles" "$NETWORK_OUT.building" 2>&1 | tail -1
+    # Versioned like peaks: bump the number here, in tools/cmd/build-manifest's
+    # artifactKinds and in docker/build-global.sh's stage_regions together.
+    finish_extract "$NETWORK_OUT"
+  fi
+  rm -rf "$NETWORK_WORK"
+  NETWORK_WORK=""
 fi
 
 if ! wants paths; then
@@ -552,15 +597,12 @@ if ! wants access; then
   :
 elif [ -z "$ACCESS_SOURCE" ]; then
   echo "==> restricted ways open on foot: skipped (no access-global.pmtiles — run ./scripts/build-access.sh)"
-elif [ "$ACCESS_MAXZOOM" -lt 15 ]; then
-  # The global archive is z15 only (build-access.sh), and so is the router's network.
-  echo "==> restricted ways open on foot: skipped (basemap capped at z$ACCESS_MAXZOOM, routing reads z15)"
 else
   echo "==> restricted ways open on foot"
   # Versioned like huts; bump together with tools/cmd/build-manifest's artifactKinds
   # and docker/build-global.sh's cut_from_global.
   extract_verified "$ACCESS_SOURCE" "$OUT_DIR/$REGION_ID-access-1.pmtiles" \
-    "$ACCESS_MAXZOOM" --allow-empty
+    "$ROUTING_ZOOM" --allow-empty
 fi
 
 if ! wants terrain; then

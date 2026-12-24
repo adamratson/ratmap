@@ -298,6 +298,40 @@ describe('saying when the regions on the device change', () => {
   });
 });
 
+describe('a downloaded map with no paths to route along', () => {
+  const BEN_NEVIS: [number, number] = [-5.0, 56.8];
+  const capped = region('lochaber', 'Lochaber', [-5.6, 56.5, -4.6, 57.1], 14);
+  const network = { kind: 'network', filename: 'lochaber-network-1.pmtiles', path: 'x', bytes: 1, maxzoom: 15 };
+
+  it('is named, with nothing to do about it while the catalogue has no network for it', async () => {
+    const unlisted = { ...capped, id: 'unlisted' };
+    deps.restoreDownloadedRegions.mockResolvedValue([unlisted]);
+    await coverage.restore();
+    expect(coverage.regionWithoutPaths([BEN_NEVIS])).toEqual({ region: unlisted, canUpdate: false });
+  });
+
+  it('is nothing to say once the network is on disk, or where a full map covers the point', async () => {
+    deps.restoreDownloadedRegions.mockResolvedValue([{ ...capped, artifacts: [...capped.artifacts, network] }]);
+    await coverage.restore();
+    expect(coverage.regionWithoutPaths([BEN_NEVIS])).toBeNull();
+
+    deps.restoreDownloadedRegions.mockResolvedValue([capped, region('scotland', 'Scotland', [-8, 54, 0, 61])]);
+    await coverage.restore();
+    expect(coverage.regionWithoutPaths([BEN_NEVIS])).toBeNull();
+  });
+
+  it('can be updated when the catalogue has a file that would fix it', async () => {
+    // MANIFEST's Lochaber is routable: what is on disk is an older cut of it.
+    deps.restoreDownloadedRegions.mockResolvedValue([capped]);
+    await coverage.restore();
+    await vi.waitFor(() => expect(coverage.regionWithoutPaths([BEN_NEVIS])).toEqual({ region: LOCHABER, canUpdate: true }));
+  });
+
+  it('leaves a point with no map at all to the download offer', () => {
+    expect(coverage.regionWithoutPaths([BEN_NEVIS])).toBeNull();
+  });
+});
+
 describe('what to download for a route with no map under it', () => {
   const BEN_NEVIS: [number, number] = [-5.0, 56.8];
   const GLENCOE: [number, number] = [-5.1, 56.68];
@@ -310,7 +344,11 @@ describe('what to download for a route with no map under it', () => {
   it('names the region that holds the whole route', async () => {
     await coverage.restore();
     await vi.waitFor(() =>
-      expect(coverage.regionOfferFor([BEN_NEVIS, GLENCOE])).toEqual({ kind: 'region', region: LOCHABER }),
+      expect(coverage.regionOfferFor([BEN_NEVIS, GLENCOE])).toEqual({
+        kind: 'region',
+        region: LOCHABER,
+        partly: false,
+      }),
     );
   });
 
@@ -319,6 +357,24 @@ describe('what to download for a route with no map under it', () => {
     await vi.waitFor(() =>
       expect(coverage.regionOfferFor([BEN_NEVIS, AVIEMORE])).toEqual({ kind: 'spans' }),
     );
+  });
+
+  it('names the other region when one end is already downloaded', async () => {
+    deps.restoreDownloadedRegions.mockResolvedValue([LOCHABER]);
+    await coverage.restore();
+    await vi.waitFor(() =>
+      expect(coverage.regionOfferFor([BEN_NEVIS, AVIEMORE])).toEqual({
+        kind: 'region',
+        region: CAIRNGORMS,
+        partly: true,
+      }),
+    );
+  });
+
+  it('offers nothing when two downloaded regions hold it between them', async () => {
+    deps.restoreDownloadedRegions.mockResolvedValue([LOCHABER, CAIRNGORMS]);
+    await coverage.restore();
+    expect(coverage.regionOfferFor([BEN_NEVIS, AVIEMORE])).toBeNull();
   });
 
   it('offers nothing once a downloaded region covers it', async () => {

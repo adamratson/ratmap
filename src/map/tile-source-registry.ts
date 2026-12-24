@@ -26,7 +26,7 @@ function tileBbox(z: number, x: number, y: number): Bbox {
 }
 
 /** Does tile z/x/y overlap `bbox`? The same test `pmtiles extract --bbox` cuts by. */
-function tileOverlaps(z: number, x: number, y: number, [west, south, east, north]: Bbox): boolean {
+export function tileOverlaps(z: number, x: number, y: number, [west, south, east, north]: Bbox): boolean {
   const [tileWest, tileSouth, tileEast, tileNorth] = tileBbox(z, x, y);
   return tileWest <= east && tileEast >= west && tileSouth <= north && tileNorth >= south;
 }

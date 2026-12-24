@@ -332,6 +332,33 @@ function endOfTrack(id: string, at: LngLat, candidates: readonly Waypoint[] = []
   };
 }
 
+/** One downloaded region's archive of some kind. */
+interface RegionSource {
+  artifact: RegionArtifact;
+  archive: PMTiles;
+  region: Region;
+}
+
+/** Consecutive points along a route, read from one region. */
+interface RegionRun {
+  source: RegionSource;
+  points: LngLat[];
+}
+
+/** Read each run from its own region, and put the answers back in route order. */
+async function readRuns<T>(
+  runs: readonly RegionRun[],
+  read: (source: RegionSource, points: LngLat[]) => Promise<T[]>,
+): Promise<T[]> {
+  const parts: T[][] = [];
+  for (const { source, points } of runs) parts.push(await read(source, points));
+  return parts.flat();
+}
+
+function inBox([west, south, east, north]: Region['bbox'], [lng, lat]: LngLat): boolean {
+  return lng >= west && lng <= east && lat >= south && lat <= north;
+}
+
 export class RoutePlanner {
   private readonly map: MLMap;
   private readonly registry: TileSourceRegistry;
@@ -524,7 +551,7 @@ export class RoutePlanner {
 
     // And route again what fell back to a straight line before: a leg tapped in before the
     // regions on disk had been read — the first second of a cold start, offline — came back
-    // "No downloaded region covers both ends of this leg" and stayed straight for good.
+    // "This leg goes outside your downloaded maps" and stayed straight for good.
     // Only legs routed here, since the page loaded: a saved, imported or shared route's
     // legs are its record (C10), and routing one again would change it under its owner. Not
     // while following, which walks the line it started on. Freehand legs are straight on
@@ -1081,9 +1108,9 @@ export class RoutePlanner {
     }
 
     const samples = profileSampleCoords(coords);
-    await this.measureElevation(coords, samples, signal);
+    await this.measureElevation(samples, signal);
     if (signal?.aborted) return;
-    await this.measureSacGrades(coords, samples, signal);
+    await this.measureSacGrades(samples, signal);
     if (signal?.aborted) return;
     await this.measureAvalancheTerrain(coords, signal);
     if (signal?.aborted) return;
@@ -1100,12 +1127,13 @@ export class RoutePlanner {
    * is the honest answer; drawing that curve would not be.
    */
   private async measureElevation(
-    coords: readonly LngLat[],
     samples: LngLat[],
     signal?: AbortSignal,
   ): Promise<void> {
-    const terrain = this.terrainSourceFor(coords);
-    if (!terrain) {
+    // The whole route must be inside: a profile that silently stops at the edge of the
+    // downloaded maps would understate the climb without saying so.
+    const runs = this.runsByRegion(samples, 'terrain');
+    if (!runs) {
       this.profile = null;
       this.profileNote =
         'Elevation profile needs a downloaded region.';
@@ -1113,7 +1141,7 @@ export class RoutePlanner {
     }
 
     try {
-      const elevations = await terrain.sample(samples, signal);
+      const elevations = await readRuns(runs, (found, points) => this.terrainSampler(found).sample(points, signal));
       if (signal?.aborted) return;
       this.profile = buildProfile(samples, elevations);
       this.profileNote =
@@ -1136,19 +1164,18 @@ export class RoutePlanner {
    * it — an ungraded path is not an easy path, and this must never be read as one.
    */
   private async measureSacGrades(
-    coords: readonly LngLat[],
     samples: LngLat[],
     signal?: AbortSignal,
   ): Promise<void> {
-    const sac = this.sacSourceFor(coords);
-    if (!sac) {
+    const runs = this.runsByRegion(samples, 'sac');
+    if (!runs) {
       this.sac = null;
       this.sacNote = null;
       return;
     }
 
     try {
-      const grades = await sac.grades(samples, signal);
+      const grades = await readRuns(runs, (found, points) => this.sacSampler(found).grades(points, signal));
       if (signal?.aborted) return;
       this.sac = summariseSacGrades(samples, grades);
       this.sacNote = null;
@@ -1169,16 +1196,16 @@ export class RoutePlanner {
     coords: readonly LngLat[],
     signal?: AbortSignal,
   ): Promise<void> {
-    const source = this.avalancheSourceFor(coords);
-    if (!source) {
+    const samples = avalancheSampleCoords(coords);
+    const runs = this.runsByRegion(samples, 'avalanche');
+    if (!runs) {
       this.avalanche = null;
       this.avalancheNote = null;
       return;
     }
 
     try {
-      const samples = avalancheSampleCoords(coords);
-      const cells = await source.sampler.cells(samples, signal);
+      const cells = await readRuns(runs, (found, points) => this.avalancheSampler(found).cells(points, signal));
       if (signal?.aborted) return;
       this.avalanche = summariseAvalancheTerrain(samples, cells);
       this.avalancheNote = null;
@@ -1189,11 +1216,7 @@ export class RoutePlanner {
     }
   }
 
-  /** The grade archive covering this route, or null — see {@link coveringArchive}. */
-  private sacSourceFor(coords: readonly LngLat[]): SacSampler | null {
-    const found = this.coveringArchive(coords, 'sac');
-    if (!found) return null;
-
+  private sacSampler(found: RegionSource): SacSampler {
     const existing = this.sacSamplers.get(found.artifact.filename);
     if (existing) return existing;
 
@@ -1208,12 +1231,7 @@ export class RoutePlanner {
 
   private readonly sacSamplers = new Map<string, SacSampler>();
 
-  private terrainSourceFor(coords: readonly LngLat[]): TerrainSampler | null {
-    // The whole route must be inside: a profile that silently stops at a region edge
-    // would understate the climb without saying so.
-    const found = this.coveringArchive(coords, 'terrain');
-    if (!found) return null;
-
+  private terrainSampler(found: RegionSource): TerrainSampler {
     // Cached per artifact so a drag does not rebuild the decode cache on every frame.
     const existing = this.samplers.get(found.artifact.filename);
     if (existing) return existing;
@@ -1226,12 +1244,7 @@ export class RoutePlanner {
 
   private readonly samplers = new Map<string, TerrainSampler>();
 
-  private avalancheSourceFor(
-    coords: readonly LngLat[],
-  ): { sampler: AvalancheSampler; region: Region } | null {
-    const found = this.coveringArchive(coords, 'avalanche');
-    if (!found) return null;
-
+  private avalancheSampler(found: RegionSource): AvalancheSampler {
     let sampler = this.avalancheSamplers.get(found.artifact.filename);
     if (!sampler) {
       // z11 default: the build caps the zoom at the DEM's own resolution, which is z11 in
@@ -1240,42 +1253,40 @@ export class RoutePlanner {
       sampler = new AvalancheSampler({ archive: found.archive, maxzoom });
       this.avalancheSamplers.set(found.artifact.filename, sampler);
     }
-    return { sampler, region: found.region };
+    return sampler;
   }
 
   private readonly avalancheSamplers = new Map<string, AvalancheSampler>();
 
   /**
-   * The downloaded region artifact of `kind` whose region wholly contains `coords`.
+   * `points` cut into runs, each inside one downloaded region that has an artifact of
+   * `kind`; null if any point is in none.
    *
-   * Whole-route containment for every sampler: a route running out of the region would
-   * come back with its far part unmeasured, and no way to tell that apart from genuinely
-   * empty ground. Saying nothing is the honest answer there.
+   * All or nothing: a route running out of the downloaded maps would come back with its
+   * far part unmeasured, and no way to tell that apart from genuinely empty ground. Saying
+   * nothing is the honest answer there. Runs rather than one archive for the route, because
+   * a route can cross from one region into the next, and stays with a region for as long as
+   * it holds the route, so there are only as many as there are borders crossed.
    */
-  private coveringArchive(
-    coords: readonly LngLat[],
-    kind: RegionArtifact['kind'],
-  ): { artifact: RegionArtifact; archive: PMTiles; region: Region } | null {
-    const bounds = boundsOf(coords);
-    if (!bounds) return null;
-
-    for (const region of this.downloadedRegions()) {
+  private runsByRegion(points: readonly LngLat[], kind: RegionArtifact['kind']): RegionRun[] | null {
+    const sources: RegionSource[] = this.downloadedRegions().flatMap((region) => {
       const artifact = region.artifacts.find((candidate) => candidate.kind === kind);
-      if (!artifact) continue;
-      if (
-        bounds[0] < region.bbox[0] ||
-        bounds[1] < region.bbox[1] ||
-        bounds[2] > region.bbox[2] ||
-        bounds[3] > region.bbox[3]
-      ) {
+      const archive = artifact && this.registry.get(artifact.filename);
+      return archive ? [{ artifact, archive, region }] : [];
+    });
+
+    const runs: RegionRun[] = [];
+    for (const point of points) {
+      const run = runs[runs.length - 1];
+      if (run && inBox(run.source.region.bbox, point)) {
+        run.points.push(point);
         continue;
       }
-
-      const archive = this.registry.get(artifact.filename);
-      if (archive) return { artifact, archive, region };
+      const source = sources.find(({ region }) => inBox(region.bbox, point));
+      if (!source) return null;
+      runs.push({ source, points: [point] });
     }
-
-    return null;
+    return runs.length > 0 ? runs : null;
   }
 
   /**
@@ -1286,10 +1297,10 @@ export class RoutePlanner {
    * a point the archive has no tile for — still not "flat".
    */
   async avalancheAt(point: LngLat): Promise<{ cell: AvalancheCell | null; region: Region } | null> {
-    const source = this.avalancheSourceFor([point]);
-    if (!source) return null;
-    const [cell] = await source.sampler.cells([point]);
-    return { cell, region: source.region };
+    const run = this.runsByRegion([point], 'avalanche')?.[0];
+    if (!run) return null;
+    const [cell] = await this.avalancheSampler(run.source).cells([point]);
+    return { cell, region: run.source.region };
   }
 
   /**
@@ -1302,9 +1313,9 @@ export class RoutePlanner {
    * height for a summit, which reads as a real answer and is not one.
    */
   async elevationAt(point: LngLat): Promise<number | null> {
-    const terrain = this.terrainSourceFor([point]);
-    if (!terrain) return null;
-    const [ele] = await terrain.sample([point]);
+    const run = this.runsByRegion([point], 'terrain')?.[0];
+    if (!run) return null;
+    const [ele] = await this.terrainSampler(run.source).sample([point]);
     return ele;
   }
 

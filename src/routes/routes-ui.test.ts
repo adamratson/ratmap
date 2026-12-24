@@ -893,6 +893,7 @@ describe('before a route is drawn', () => {
         onGetRegion,
         viewCentre: () => [-5, 56.8],
         ...(extra.regionOffer ? { regionOffer: extra.regionOffer as never } : {}),
+        ...(extra.regionWithoutPaths ? { regionWithoutPaths: extra.regionWithoutPaths as never } : {}),
       },
     );
     return { container, planner, onGetRegion };
@@ -917,6 +918,31 @@ describe('before a route is drawn', () => {
     expect(onGetRegion).toHaveBeenCalledWith('Scotland');
     // Said once, not twice.
     expect(container.textContent).not.toContain('Elevation profile needs a downloaded region.');
+  });
+
+  it('says when the map that is there has no paths, and offers the update that adds them', () => {
+    const without = (canUpdate: boolean) =>
+      renderWith(
+        { waypointCount: 2, hasStraightLegs: true, hasUnroutedLegs: true },
+        { regionOffer: () => null, regionWithoutPaths: () => ({ region: { name: 'Belgium' }, canUpdate }) },
+      );
+
+    const { container, onGetRegion } = without(true);
+    expect(container.querySelector('.route-missing-map')!.textContent).toMatch(/map of Belgium has no paths/);
+    // Not also blamed on there being no path on the ground.
+    expect(container.textContent).not.toContain('no route was found');
+    container.querySelector<HTMLButtonElement>('.route-get-region')!.click();
+    expect(onGetRegion).toHaveBeenCalledWith('Belgium');
+
+    expect(without(false).container.querySelector('.route-get-region')).toBeNull();
+  });
+
+  it('says only part is missing when the rest is downloaded', () => {
+    const { container } = renderWith(
+      { waypointCount: 2 },
+      { regionOffer: () => ({ kind: 'region', region: { name: 'Wales', totalBytes: 1 }, partly: true }) },
+    );
+    expect(container.querySelector('.route-missing-map')!.textContent).toMatch(/^Part of this route.*Get Wales/);
   });
 
   it('says nothing about maps where one is downloaded', () => {

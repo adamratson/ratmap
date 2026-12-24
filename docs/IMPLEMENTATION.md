@@ -667,13 +667,87 @@ road. Measured with the Northumberland extract, which the Scotland region's OSM-
 artifacts do not otherwise include. The global build reads the continent extracts, so the
 production region covers it.
 
+**Legs up to 120 km (2026-12-24).** A leg used to be refused past a box of 1,024 z15 tiles,
+about 21 km a side, and a 100 km one would need 25,000 or more. Those legs now go in two
+stages (`src/routes/coarse-network.ts`, `routeLong` in router.ts); shorter ones are routed
+as before.
+
+- **Find roughly which way, at z14.** It has 90% of z15's vertices in a quarter of the
+  tiles. The search covers an ellipse round the two ends, over junctions only: with every
+  bend kept, Glasgow to Perth was 670,000 nodes and 300 MB.
+- **Check it at z15, and look again.** z14 carries no `access` tag at all, so private roads
+  look open. The tiles along the way found, and those beside them, are swapped for z15 and
+  the search repeated until it settles on ground already checked. The leg is then routed at
+  z15 over those tiles, so what is drawn and measured is always full detail.
+- **How good.** Seven Scottish legs of 49-117 km, each on foot and by bike, against one
+  search of all the z15 tiles in the ellipse: 12 of 14 the same cost, the others 0.4% and
+  0.5% more.
+- **How fast.** 4-7 s for a first 100 km leg and 1-2 s after moving a point, about 125 MB,
+  in Chromium at a quarter speed. **Not measured on a phone.**
+- Past 120 km in a straight line the leg is straight and says to add a point in between.
+
+**Across region borders (2026-12-24).** A leg can start in one downloaded region and end in
+another, and pass through any in between.
+
+- **There is nothing to stitch.** Every region's basemap and access archives are bbox cuts
+  of one worldwide archive each, copied tile for tile. Compared 78 pairs of shared basemap,
+  access and terrain tiles across five British borders in the published regions: all the
+  same bytes. So the router reads each tile from any one region whose box includes it
+  (`mapsHolding` in router.ts, the rule `RegionalArchive` already draws the map by).
+  **This holds only while neighbours are built from the same pinned source** (C13): two
+  regions cut from different basemap builds could disagree at the border.
+- **Checked** by cutting Scotland into two and three and routing three legs of 78-109 km, on
+  foot and by bike: every point the same as over the whole. Kendal to Leyburn, 74 km over
+  the published north-west and Yorkshire maps, routes too.
+- **Elevation, SAC grades and avalanche terrain** are read in runs, each from the region it
+  lies in (`runsByRegion` in route-planner.ts). If any part of the route is in no region
+  with that data, it is not shown at all, as before.
+- With one end off the downloaded maps the leg is straight and the panel offers the region
+  that is missing. A map missing in the *middle* is not noticed: the leg goes round it if it
+  can, or finds no path.
+
+**Regions whose basemap stops short of z15 (2026-12-24).** Nineteen of the 184 regions are
+too large to ship at full detail and are capped at z14 or z13 (`basemapMaxzoom`). The router
+reads z15, found no tiles there, and drew every leg in them straight.
+
+- **They get the network as a file of its own**, `<id>-network-1.pmtiles`: the same cut of
+  the same pinned basemap for the zooms the region's own lacks, less everything but the
+  `roads` lines and the tags the router reads (`tools/cmd/reduce-network`). They also get
+  the `access` cutout, which used to be skipped for them. The router tries a tile in the
+  basemap, then here. Nothing on the map draws it.
+- **Not z14 instead.** It carries no `access`, and 103 of 258 Scottish test legs went a
+  different way from z15's.
+- **The same routes as a full map.** Geometry is copied byte for byte. 251 Scottish legs
+  over a map cut to z14 or z13 plus this file, four of them 47-109 km, were each the same
+  points as over the whole basemap.
+- **Size.** Belgium's is 85 MB, where the full z15 cut is 739 MB. 114 km across it routes in
+  3.2 s on a desktop with the tiles in memory.
+- **Until a region is updated** the route panel says its map has no paths to route along,
+  and offers the update once the catalogue lists one (`regionWithoutPaths` in coverage.ts).
+
+**Ends beside a cut-off path (2026-12-24).** Each end weighs up its eight nearest path
+points, and eight is no more than a garden path's worth. In central Namur all eight were on
+a scrap of footway leading nowhere, 74 m short of the streets, and the leg came back straight.
+
+- **When the nearest points do not connect**, each end joins the nearest piece of network
+  within 250 m that reaches both (`skipCutOff` in path-graph.ts). A leg the nearest points
+  can make is never changed.
+- **Only once every search has failed.** A path along a loch may connect only the long way
+  round, and passing it over early would start the route on the far shore. For the same
+  reason the coarse stage of a long leg now sets off from the same eight points, not from
+  anything within 250 m.
+- **Checked** on 2,342 random short legs: 11 of 875 round Belgian towns and 10 of 1,467 in
+  Scotland now route where they were straight, and the other 1,635 routes are unchanged. Of
+  176 Scottish legs of 25-110 km, two more route and none is lost or costlier.
+- **What it cannot know** is what lies between the end and the path it joins. The line there
+  is straight, up to 250 m, and may cross water or a wall, as it always could.
+
 **What this costs, honestly.** On-device routing over tile geometry is not Valhalla. It has
 no turn restrictions, no one-way handling, no ferry or barrier logic, no access-time
 conditions, and no idea about surface or gradient beyond what `kind_detail` carries. Access
 is read from the way's `access` tag plus the exceptions above, so a way barred on foot by
-`foot=no` alone, with no `access` tag, is still routed over. It
-routes within **one** downloaded region — a leg spanning two regions falls back to a
-straight line rather than stitching two archives. For a hill map, where the question is
+`foot=no` alone, with no `access` tag, is still routed over. For
+a hill map, where the question is
 "which path goes up this mountain", that is the right trade; for street navigation it
 would not be. §7 gains this as a stated limitation, not a footnote.
 
@@ -888,9 +962,8 @@ State these plainly in the product, not just here.
 - **iOS install friction.** No install prompt; Share → Add to Home Screen manually — and it
   gates persistence (C2). Android has a real install button.
 - **Routing is a hill-path router, not a road router.** Phase 4 routes on-device over the
-  path network inside a downloaded region. It has no turn restrictions, no one-way
-  handling, no barrier or ferry logic and no access-time conditions, and it works within a
-  single region — a leg spanning two falls back to an explicitly-marked straight line.
+  path network inside the downloaded regions. It has no turn restrictions, no one-way
+  handling, no barrier or ferry logic and no access-time conditions.
   Good for "which path goes up this mountain"; not a substitute for street navigation.
 - **Routing and the elevation profile need the region downloaded.** With only the
   worldwide catalogue there is no path network to route over, and the global terrain layer

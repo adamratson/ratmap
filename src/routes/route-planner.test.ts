@@ -378,7 +378,7 @@ describe('routing', () => {
   });
 
   describe('when the regions on the device change', () => {
-    const NO_REGION = 'No downloaded region covers both ends of this leg.';
+    const NO_REGION = 'This leg goes outside your downloaded maps.';
     /** As the router answers: straight with a reason, or freehand when asked not to snap. */
     const answer = (from: LngLat, to: LngLat, request?: RouteRequest): ComputedLeg =>
       request?.snap === false
@@ -656,6 +656,46 @@ describe('the elevation profile', () => {
       expect(last().profile).toBeNull();
       await settle();
       expect(last().profile).not.toBeNull();
+    });
+  });
+
+  describe('over two regions', () => {
+    const part = (id: string, west: number, east: number): Region => ({
+      id,
+      name: id,
+      bbox: [west, 56.5, east, 57.1],
+      totalBytes: 1,
+      artifacts: [{ kind: 'terrain', filename: `${id}-terrain.pmtiles`, path: 'x', bytes: 1, maxzoom: 11 }],
+    });
+    const middle = (coords[0][0] + coords[coords.length - 1][0]) / 2;
+
+    beforeEach(() => {
+      registry.get.mockReturnValue({});
+      // A height that is the point's own, so one put back in the wrong place would show.
+      fakes.terrainSample.mockImplementation(async (samples: LngLat[]) => samples.map(([lng]) => (lng + 6) * 1000));
+    });
+
+    it('measures each part from its own region, in route order', async () => {
+      regions = [part('west', -5.6, middle), part('east', middle, -4.6)];
+      planner.load({ name: 'x', coords });
+      await settle();
+
+      expect(fakes.terrainSample.mock.calls.length).toBeGreaterThan(1);
+      expect(last().profile!.coverage).toBe(1);
+      const split = last().profile!.ascentM;
+
+      regions = [part('whole', -5.6, -4.6)];
+      planner.invalidateRegions();
+      await settle();
+      expect(last().profile!.ascentM).toBe(split);
+    });
+
+    it('measures nothing when there is a gap between them', async () => {
+      regions = [part('west', -5.6, middle - 0.002), part('east', middle + 0.002, -4.6)];
+      planner.load({ name: 'x', coords });
+      await settle();
+      expect(fakes.terrainSample).not.toHaveBeenCalled();
+      expect(last().profile).toBeNull();
     });
   });
 

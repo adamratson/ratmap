@@ -4,6 +4,7 @@
 //	catalog region-vars contours  REGIONS_JSON ID           # build-contours.sh
 //	catalog region-vars avalanche REGIONS_JSON ID ZMIN      # build-avalanche.sh
 //	catalog ids       REGIONS_JSON [FLAG [REGEX]]           # build-global.sh region_ids
+//	catalog capped    REGIONS_JSON ZOOM                     # build-global.sh stage_regions
 //	catalog bboxes    REGIONS_JSON ID...                    # build-global.sh region_bboxes
 //	catalog contour-dems REGIONS_JSON ID...                 # build-global.sh stage_contours
 //	catalog bytes     REGIONS_JSON ID...                    # build-global.sh stage_regions
@@ -35,6 +36,7 @@ import (
 
 const usage = `usage: catalog region-vars region|contours|avalanche REGIONS_JSON ID [ZMIN]
        catalog ids REGIONS_JSON [FLAG [REGEX]]
+       catalog capped REGIONS_JSON ZOOM
        catalog bboxes REGIONS_JSON ID...
        catalog contour-dems REGIONS_JSON ID...
        catalog bytes REGIONS_JSON ID...
@@ -103,6 +105,15 @@ func run(args []string, out io.Writer) error {
 			pattern = args[3]
 		}
 		return ids(out, regions, flag, pattern)
+	case "capped":
+		if len(args) != 3 {
+			return errUsage
+		}
+		regions, err := load(args[1])
+		if err != nil {
+			return err
+		}
+		return capped(out, regions, args[2])
 	case "bboxes":
 		regions, err := load(args[1])
 		if err != nil {
@@ -535,6 +546,27 @@ func ids(out io.Writer, regions []*region, flag, pattern string) error {
 			terrain = 0
 		}
 		fmt.Fprintf(out, "%s %d\n", r.ID, terrain)
+	}
+	return nil
+}
+
+// capped prints the ids of the regions whose basemap stops short of a zoom.
+func capped(out io.Writer, regions []*region, zoomArg string) error {
+	zoom, err := strconv.Atoi(zoomArg)
+	if err != nil {
+		return fmt.Errorf("zoom %q is not an integer", zoomArg)
+	}
+	for _, r := range regions {
+		if r.BasemapMaxzoom == nil {
+			continue
+		}
+		ceiling, err := strconv.Atoi(r.BasemapMaxzoom.String())
+		if err != nil {
+			return fmt.Errorf("%s: basemapMaxzoom %s is not an integer", r.ID, r.BasemapMaxzoom)
+		}
+		if ceiling < zoom {
+			fmt.Fprintln(out, r.ID)
+		}
 	}
 	return nil
 }

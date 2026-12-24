@@ -9,6 +9,7 @@ import { MAP_FONTS, mapInk, type MapInk } from '../map/flavor';
 import type { Theme } from '../ui/theme';
 import { isOverGroundLayer, ratmapBasemapLayers, TOWN_LABEL_LAYER_ID } from '../map/landuse';
 import { isTileArchive, type Region } from './manifest';
+import { isRoutingOnly } from './path-network';
 import { getArtifactFile } from './opfs-store';
 import type { TileSourceRegistry } from '../map/tile-source-registry';
 import {
@@ -432,6 +433,9 @@ export async function addRegionToMap(
     // C3 in practice: FileSource.getKey() returns file.name, so the registry key is the
     // artifact filename — which the build pipeline guarantees is globally unique.
     const archive = registry.addLocal(file);
+
+    // The router's, which asks the registry for it by name. Nothing here draws it.
+    if (isRoutingOnly(artifact)) continue;
 
     if (artifact.kind === 'peaks') {
       // No layers of its own: the region's summits are served in place of the global

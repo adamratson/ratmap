@@ -585,6 +585,17 @@ warning.
 Raster terrain grows far faster per zoom level than the vector basemap — hence the
 different default ceilings (`REGION_BASEMAP_MAXZOOM`, `REGION_TERRAIN_MAXZOOM`).
 
+**A basemap capped below z15 comes with a network file.** The app's router reads z15, so a
+region with `basemapMaxzoom` 13 or 14 also gets `<id>-network-1.pmtiles`: the zooms its
+basemap lacks, holding only the lines and tags the router reads. The build downloads the
+whole cut and reduces it, so it needs that much free space under `TMPDIR` for a while
+(Belgium: 739 MB fetched, 85 MB kept, one minute; the 19 capped regions fetch at least
+15 GB between them). On its own:
+
+```sh
+./scripts/build-region.sh belgium --only=network,access
+```
+
 **Basemap defaults to z15, not z13.** Paths carry `min_zoom: 14` in the Protomaps schema,
 so a z13 cutout generalises almost all of them away — decoding a z13 tile over Ben Nevis
 turned up exactly one path feature. On a walking map that is the wrong thing to drop, and

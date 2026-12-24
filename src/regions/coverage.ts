@@ -11,6 +11,7 @@ import {
   type Region,
   type RegionManifest,
 } from './manifest';
+import { hasPathNetwork } from './path-network';
 import { listArtifactNames } from './opfs-store';
 import {
   contains,
@@ -27,7 +28,11 @@ import { restoreDownloadedRegions } from './regions-ui';
 // stretched past its data (§8.2 catalog-only makes that reachable).
 
 /** What {@link RegionCoverage.regionOfferFor} found for a route with no map under it. */
-export type RouteRegionOffer = { kind: 'region'; region: Region } | { kind: 'spans' };
+export type RouteRegionOffer =
+  /** One region holds everything missing. `partly`: the rest is downloaded already. */
+  | { kind: 'region'; region: Region; partly: boolean }
+  /** It would take more than one. */
+  | { kind: 'spans' };
 
 export interface RegionCoverageOptions {
   map: MLMap;
@@ -268,16 +273,35 @@ export class RegionCoverage {
   /**
    * What to download for a route that arrived with no map under it.
    *
-   * Null when a downloaded region already covers it, or when the catalogue has not loaded
-   * and there is nothing true to say. `spans` when no single region holds it, because the
-   * router, the profile and the samplers all work within one region at a time.
+   * Null when the downloaded regions already hold every point between them, or when the
+   * catalogue has not loaded and there is nothing true to say. Which of them holds which
+   * point does not matter: routes and their profiles cross from one into the next.
    */
   regionOfferFor(points: readonly [number, number][]): RouteRegionOffer | null {
     const footprints = this.footprints();
     if (footprints.length === 0) return null;
-    if (regionCovering(footprints, points, { downloaded: true })) return null;
-    const region = regionCovering(footprints, points);
-    return region ? { kind: 'region', region } : { kind: 'spans' };
+    const missing = points.filter((point) => !regionAt(footprints, point, { downloaded: true }));
+    if (missing.length === 0) return null;
+    const region = regionCovering(footprints, missing);
+    return region ? { kind: 'region', region, partly: missing.length < points.length } : { kind: 'spans' };
+  }
+
+  /**
+   * The first downloaded region under these points that has a map but no paths to route
+   * along, and whether updating it would add them. Null where every point is routable, or
+   * has no map at all, which is {@link regionOfferFor}'s to say.
+   */
+  regionWithoutPaths(points: readonly [number, number][]): { region: Region; canUpdate: boolean } | null {
+    for (const point of points) {
+      const here = this.downloaded.filter((region) => contains(region.bbox, point));
+      if (here.length === 0 || here.some(hasPathNetwork)) continue;
+      // What is on disk is this region less the files it has not got yet: the catalogue
+      // has the rest.
+      const listed = here.map(({ id }) => this.catalogue.find((region) => region.id === id));
+      const update = listed.find((region) => region && hasPathNetwork(region));
+      return { region: update ?? here[0], canUpdate: update !== undefined };
+    }
+    return null;
   }
 
   private footprints(): Footprint[] {

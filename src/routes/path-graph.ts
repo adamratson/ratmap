@@ -59,7 +59,7 @@ const CYCLING_COST: Record<string, number> = {
 /** Which network weighting to route with. Walking and running both go `foot`. */
 export type Costing = 'foot' | 'bicycle';
 
-function costMultiplier(kind: string, detail: string | null, costing: Costing): number {
+export function costMultiplier(kind: string, detail: string | null, costing: Costing): number {
   const table = costing === 'bicycle' ? CYCLING_COST : WALKING_COST;
   return table[detail ?? ''] ?? table[kind] ?? 1.5;
 }
@@ -78,8 +78,8 @@ const MERGE_TOLERANCE_UNITS = 2;
 /** Coarser grid used only for snapping a tapped point to the network. */
 const SNAP_CELL_UNITS = 256;
 
-/** How many nearby candidates `routeBetween` checks per end before giving up on a snap. */
-const SNAP_CANDIDATE_LIMIT = 8;
+/** How many nearby nodes `routeBetween` weighs up per end. */
+export const SNAP_CANDIDATE_LIMIT = 8;
 
 /**
  * Real-world gap a dead end may be bridged across, in metres.
@@ -127,6 +127,12 @@ export interface RouteLeg {
   wayNames: string[];
 }
 
+/** A node a point could join the network at, and how far off it is. */
+interface SnapCandidate {
+  id: number;
+  distanceM: number;
+}
+
 export class PathGraph {
   /** `extent * 2 ** zoom` — the global unit grid these coordinates live on. */
   readonly world: number;
@@ -134,17 +140,14 @@ export class PathGraph {
   private readonly nodeX: number[] = [];
   private readonly nodeY: number[] = [];
   private readonly adjacency: number[][] = [];
-  private readonly mergeCells = new Map<string, number[]>();
-  private snapCells: Map<string, number[]> | null = null;
+  private readonly mergeCells = new Map<number, number[]>();
+  private snapCells: Map<number, number[]> | null = null;
 
   /**
    * Union-find over nodes, kept live as edges arrive.
    *
-   * Lets `routeBetween` reject a snap candidate without running Dijkstra: a village's
-   * street grid routinely has a short dead-end stub (a driveway, a cul-de-sac) sitting
-   * closer to a tapped point than the connected network a few metres further out. Nearest
-   * vertex alone would snap onto the stub and report the whole leg unroutable even though a
-   * real route exists just outside that first guess.
+   * Tells `bridgeGaps` which dead ends are cut off from the way beside them, so it joins
+   * only those, and never adds a short cut between two points already connected.
    */
   private readonly parent: number[] = [];
   /** Set once `bridgeGaps()` has run — it's a one-time pass, not a per-query search. */
@@ -197,7 +200,7 @@ export class PathGraph {
     // this exists to fix.
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        const bucket = this.mergeCells.get(`${cx + dx}:${cy + dy}`);
+        const bucket = this.mergeCells.get(cellKey(cx + dx, cy + dy));
         if (!bucket) continue;
         for (const id of bucket) {
           if (Math.hypot(this.nodeX[id] - gx, this.nodeY[id] - gy) <= MERGE_TOLERANCE_UNITS) {
@@ -213,7 +216,7 @@ export class PathGraph {
     this.adjacency.push([]);
     this.parent.push(id);
 
-    const key = `${cx}:${cy}`;
+    const key = cellKey(cx, cy);
     const bucket = this.mergeCells.get(key);
     if (bucket) bucket.push(id);
     else this.mergeCells.set(key, [id]);
@@ -270,7 +273,7 @@ export class PathGraph {
         for (let dy = -ring; dy <= ring; dy++) {
           // Only the newly-added perimeter — inner cells were covered by earlier rings.
           if (ring > 0 && Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
-          for (const id of index.get(`${cx + dx}:${cy + dy}`) ?? []) {
+          for (const id of index.get(cellKey(cx + dx, cy + dy)) ?? []) {
             const distance = distanceMetres(point, this.nodeLngLat(id));
             if (distance < bestDistance) {
               bestDistance = distance;
@@ -291,36 +294,30 @@ export class PathGraph {
   }
 
   /**
-   * Every network node within `maxDistanceM` of a point, nearest first, capped at `limit`.
+   * Every network node within `maxDistanceM` of a point, nearest first.
    *
    * Feeds `routeBetween`'s connectivity check — `snap()` alone always commits to the single
    * closest vertex, which is exactly wrong when that vertex is a short dead-end stub and the
    * real network is only a little further out but still in range.
    */
-  private nearestCandidates(
-    point: LngLat,
-    maxDistanceM: number,
-    limit: number,
-  ): { id: number; distanceM: number }[] {
+  private nearestCandidates(point: LngLat, maxDistanceM: number): SnapCandidate[] {
     const index = this.snapIndex();
     const [gx, gy] = lngLatToGlobal(point[0], point[1], this.world);
     const cx = Math.floor(gx / SNAP_CELL_UNITS);
     const cy = Math.floor(gy / SNAP_CELL_UNITS);
     const maxRings = Math.max(1, Math.ceil(metresToUnits(maxDistanceM, point[1], this.world) / SNAP_CELL_UNITS));
 
-    const found: { id: number; distanceM: number }[] = [];
+    const found: SnapCandidate[] = [];
     for (let dx = -maxRings; dx <= maxRings; dx++) {
       for (let dy = -maxRings; dy <= maxRings; dy++) {
-        for (const id of index.get(`${cx + dx}:${cy + dy}`) ?? []) {
+        for (const id of index.get(cellKey(cx + dx, cy + dy)) ?? []) {
           const distanceM = distanceMetres(point, this.nodeLngLat(id));
           if (distanceM <= maxDistanceM) found.push({ id, distanceM });
         }
       }
     }
 
-    found.sort((a, b) => a.distanceM - b.distanceM);
-    found.length = Math.min(found.length, limit);
-    return found;
+    return found.sort((a, b) => a.distanceM - b.distanceM);
   }
 
   /** Union-find lookup, with path compression. */
@@ -369,7 +366,10 @@ export class PathGraph {
       if (this.adjacency[id].length !== 1) continue;
 
       const root = this.find(id);
-      const candidates = this.nearestCandidates(this.nodeLngLat(id), GAP_BRIDGE_M, GAP_BRIDGE_CANDIDATE_LIMIT);
+      const candidates = this.nearestCandidates(this.nodeLngLat(id), GAP_BRIDGE_M).slice(
+        0,
+        GAP_BRIDGE_CANDIDATE_LIMIT,
+      );
       const match = candidates.find((candidate) => candidate.id !== id && this.find(candidate.id) !== root);
       if (match) this.addGapEdge(id, match.id, match.distanceM);
     }
@@ -389,7 +389,7 @@ export class PathGraph {
   private joinJunctions(): void {
     // Edges by the snap cells their bounding box covers. Tolerance is far below a cell, so
     // a dead end need only look in its own cell and the eight around it.
-    const cells = new Map<string, number[]>();
+    const cells = new Map<number, number[]>();
     const index = (edge: number): void => {
       const a = this.edgeA[edge];
       const b = this.edgeB[edge];
@@ -399,7 +399,7 @@ export class PathGraph {
       const y1 = Math.floor(Math.max(this.nodeY[a], this.nodeY[b]) / SNAP_CELL_UNITS);
       for (let x = x0; x <= x1; x++) {
         for (let y = y0; y <= y1; y++) {
-          const key = `${x}:${y}`;
+          const key = cellKey(x, y);
           const bucket = cells.get(key);
           if (bucket) bucket.push(edge);
           else cells.set(key, [edge]);
@@ -422,7 +422,7 @@ export class PathGraph {
       const checked = new Set<number>();
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
-          for (const edge of cells.get(`${cx + dx}:${cy + dy}`) ?? []) {
+          for (const edge of cells.get(cellKey(cx + dx, cy + dy)) ?? []) {
             if (checked.has(edge)) continue;
             checked.add(edge);
             const a = this.edgeA[edge];
@@ -489,12 +489,12 @@ export class PathGraph {
     this.adjacency[b].push(id);
   }
 
-  private snapIndex(): Map<string, number[]> {
+  private snapIndex(): Map<number, number[]> {
     if (this.snapCells) return this.snapCells;
 
-    const cells = new Map<string, number[]>();
+    const cells = new Map<number, number[]>();
     for (let id = 0; id < this.nodeX.length; id++) {
-      const key = `${Math.floor(this.nodeX[id] / SNAP_CELL_UNITS)}:${Math.floor(this.nodeY[id] / SNAP_CELL_UNITS)}`;
+      const key = cellKey(Math.floor(this.nodeX[id] / SNAP_CELL_UNITS), Math.floor(this.nodeY[id] / SNAP_CELL_UNITS));
       const bucket = cells.get(key);
       if (bucket) bucket.push(id);
       else cells.set(key, [id]);
@@ -518,38 +518,46 @@ export class PathGraph {
       return { coords: [this.nodeLngLat(startNode)], distanceM: 0, wayNames: [] };
     }
 
-    const { cost, cameFromEdge } = this.dijkstra(startNode, costing, endNode);
-    if (!Number.isFinite(cost[endNode])) return null;
-    return this.reconstructPath(startNode, endNode, cameFromEdge);
+    const found = this.search([{ id: startNode, distanceM: 0 }], [{ id: endNode, distanceM: 0 }], costing);
+    return found && this.reconstructPath(found.end, found.cameFromEdge);
   }
 
   /**
-   * Single-source Dijkstra from `startNode`, weighted by `costing`.
+   * Dijkstra from every start at once to the best of the ends, weighted by `costing`.
    *
-   * Returns the full shortest-path tree (cost to every reached node, plus the edge each
-   * arrived by) rather than one distance — `routeBetween` needs to compare several
-   * candidate end nodes against the *same* run, not re-search the graph once per pair.
-   * Pass `target` to stop as soon as it settles, the way a single fixed pair (`route()`)
-   * always could; omit it to run to exhaustion for a multi-target scan.
+   * Each start begins at the cost of walking to it, and each end adds the walk from it, so
+   * one run weighs every pair of them: the cheapest total is the same one a run per start
+   * would find. Stops once nothing still queued could beat it.
    */
-  private dijkstra(
-    startNode: number,
+  private search(
+    starts: readonly SnapCandidate[],
+    ends: readonly SnapCandidate[],
     costing: Costing,
-    target?: number,
-  ): { cost: Float64Array; cameFromEdge: Int32Array } {
+  ): { end: number; cameFromEdge: Int32Array } | null {
     const cost = new Float64Array(this.nodeX.length).fill(Infinity);
     const cameFromEdge = new Int32Array(this.nodeX.length).fill(-1);
     const settled = new Uint8Array(this.nodeX.length);
     const queue = new MinHeap();
+    const spurs = new Map(ends.map((end) => [end.id, end.distanceM]));
 
-    cost[startNode] = 0;
-    queue.push(startNode, 0);
+    for (const start of starts) {
+      cost[start.id] = start.distanceM;
+      queue.push(start.id, start.distanceM);
+    }
 
+    let end = -1;
+    let total = Infinity;
     while (queue.size > 0) {
       const node = queue.pop()!;
       if (settled[node]) continue;
+      if (cost[node] >= total) break;
       settled[node] = 1;
-      if (node === target) break;
+
+      const spur = spurs.get(node);
+      if (spur !== undefined && cost[node] + spur < total) {
+        end = node;
+        total = cost[node] + spur;
+      }
 
       for (const edge of this.adjacency[node]) {
         const next = this.edgeA[edge] === node ? this.edgeB[edge] : this.edgeA[edge];
@@ -568,25 +576,24 @@ export class PathGraph {
       }
     }
 
-    return { cost, cameFromEdge };
+    return end < 0 ? null : { end, cameFromEdge };
   }
 
-  /** Walk a Dijkstra tree back from `endNode` to `startNode` into ground-distance coordinates. */
-  private reconstructPath(startNode: number, endNode: number, cameFromEdge: Int32Array): RouteLeg | null {
+  /** Walk a search tree back from `endNode` to the start it grew from, into ground-distance coordinates. */
+  private reconstructPath(endNode: number, cameFromEdge: Int32Array): RouteLeg {
     const coords: LngLat[] = [];
     const names: string[] = [];
     let distanceM = 0;
 
-    for (let node = endNode; node !== startNode; ) {
-      const edge = cameFromEdge[node];
-      if (edge < 0) return null;
+    let node = endNode;
+    for (let edge = cameFromEdge[node]; edge >= 0; edge = cameFromEdge[node]) {
       coords.push(this.nodeLngLat(node));
       distanceM += this.edgeLengthM[edge];
       const name = this.edgeName[edge];
       if (name && names[names.length - 1] !== name) names.push(name);
       node = this.edgeA[edge] === node ? this.edgeB[edge] : this.edgeA[edge];
     }
-    coords.push(this.nodeLngLat(startNode));
+    coords.push(this.nodeLngLat(node));
 
     coords.reverse();
     names.reverse();
@@ -611,11 +618,18 @@ export class PathGraph {
    * absurdly circuitous — confirmed against a real case (2026-08-24) where the nearest-snap
    * pair produced a 2.4 km route between two points 200 m apart, and a pair 12 m worse on
    * snap distance produced the 190 m route that was obviously the right one.
+   *
+   * With `skipCutOff`, ends whose nearest nodes do not connect join the nearest piece of
+   * network that reaches both instead. Eight nodes is no more than a garden path's worth:
+   * in central Namur all eight were on a scrap of footway leading nowhere, with the streets
+   * 74 m away, and every route from there came back straight (2026-12-24). It never changes
+   * a route the nearest nodes can make. Leave it off while there is more ground still to
+   * load, which might yet connect them.
    */
   routeBetween(
     from: LngLat,
     to: LngLat,
-    options: { maxSnapM?: number; costing?: Costing } = {},
+    options: { maxSnapM?: number; costing?: Costing; skipCutOff?: boolean } = {},
   ): RouteLeg | null {
     // Must happen before the component check below, not just inside route(): bridging can
     // merge the very components this method is about to compare.
@@ -623,38 +637,61 @@ export class PathGraph {
 
     const maxSnapM = options.maxSnapM ?? 150;
     const costing = options.costing ?? 'foot';
-    const startCandidates = this.nearestCandidates(from, maxSnapM, SNAP_CANDIDATE_LIMIT);
-    const endCandidates = this.nearestCandidates(to, maxSnapM, SNAP_CANDIDATE_LIMIT);
-    if (startCandidates.length === 0 || endCandidates.length === 0) return null;
+    const nearStart = this.nearestCandidates(from, maxSnapM);
+    const nearEnd = this.nearestCandidates(to, maxSnapM);
+    let starts = nearStart.slice(0, SNAP_CANDIDATE_LIMIT);
+    let ends = nearEnd.slice(0, SNAP_CANDIDATE_LIMIT);
 
-    let best: { start: number; end: number; cameFromEdge: Int32Array; score: number } | null = null;
+    if (this.nearestShared(starts, ends) === null) {
+      const shared = options.skipCutOff ? this.nearestShared(nearStart, nearEnd) : null;
+      if (shared === null) return null;
+      const onShared = ({ id }: SnapCandidate): boolean => this.find(id) === shared;
+      starts = nearStart.filter(onShared).slice(0, SNAP_CANDIDATE_LIMIT);
+      ends = nearEnd.filter(onShared).slice(0, SNAP_CANDIDATE_LIMIT);
+    }
 
-    for (const s of startCandidates) {
-      const startRoot = this.find(s.id);
-      // Skip a start candidate whose component holds none of the end candidates — no point
-      // running Dijkstra just to find every distance is Infinity.
-      if (!endCandidates.some((e) => this.find(e.id) === startRoot)) continue;
+    // Weighted route cost and the snap spurs are both already in metres-of-ground-distance
+    // units (costMultiplier scales ground distance, never converts it), so summing them is
+    // a fair score even though the route portion isn't pure distance.
+    const found = this.search(starts, ends, costing);
+    return found && this.reconstructPath(found.end, found.cameFromEdge);
+  }
 
-      const { cost, cameFromEdge } = this.dijkstra(s.id, costing);
-      for (const e of endCandidates) {
-        const routeCostM = cost[e.id];
-        if (!Number.isFinite(routeCostM)) continue;
-        // Weighted route cost and the snap spurs are both already in metres-of-ground-
-        // distance units (costMultiplier scales ground distance, never converts it), so
-        // summing them is a fair score even though the route portion isn't pure distance.
-        const score = s.distanceM + routeCostM + e.distanceM;
-        if (!best || score < best.score) {
-          best = { start: s.id, end: e.id, cameFromEdge, score };
-        }
+  /**
+   * The connected piece of network within reach of both ends that is the least walk to join
+   * and leave, as its union-find root. Null when they share none. Both lists nearest first.
+   */
+  private nearestShared(starts: readonly SnapCandidate[], ends: readonly SnapCandidate[]): number | null {
+    const nearest = (candidates: readonly SnapCandidate[]): Map<number, number> => {
+      const byPiece = new Map<number, number>();
+      for (const { id, distanceM } of candidates) {
+        const root = this.find(id);
+        if (!byPiece.has(root)) byPiece.set(root, distanceM);
+      }
+      return byPiece;
+    };
+
+    const endPieces = nearest(ends);
+    let best: number | null = null;
+    let bestWalk = Infinity;
+    for (const [root, distanceM] of nearest(starts)) {
+      const walk = distanceM + (endPieces.get(root) ?? Infinity);
+      if (walk < bestWalk) {
+        bestWalk = walk;
+        best = root;
       }
     }
-
-    if (!best) return null;
-    if (best.start === best.end) {
-      return { coords: [this.nodeLngLat(best.start)], distanceM: 0, wayNames: [] };
-    }
-    return this.reconstructPath(best.start, best.end, best.cameFromEdge);
+    return best;
   }
+}
+
+/**
+ * One number for a grid cell. A string key per lookup was most of the cost of building a
+ * long leg's graph. Exact: the finest grid here is 2^26 cells a side at z15, and two of
+ * those fit in the 53 bits a number holds.
+ */
+function cellKey(cx: number, cy: number): number {
+  return cx * 2 ** 26 + cy;
 }
 
 function metresToUnits(metres: number, lat: number, world: number): number {
@@ -668,7 +705,7 @@ function metresToUnits(metres: number, lat: number, world: number): number {
  * A sorted array or a linear scan makes Dijkstra quadratic, which is invisible on the
  * handful of nodes a unit test uses and unusable on the ~10^5 a real route leg produces.
  */
-class MinHeap {
+export class MinHeap {
   private readonly items: number[] = [];
   private readonly priorities: number[] = [];
 

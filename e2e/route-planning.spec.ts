@@ -14,6 +14,7 @@ import {
   startNewRoute,
   storedDraftWaypoints,
   styleLayers,
+  TEST_REGION,
 } from './helpers';
 
 // Phase 4 acceptance, run against the production build with no routing engine anywhere in
@@ -93,6 +94,150 @@ test.describe('route planning', () => {
     expect(state.distanceM).toBeLessThan(12_000);
     // A snapped route follows tile geometry, so it has hundreds of vertices, not two.
     expect(state.coordCount).toBeGreaterThan(100);
+  });
+
+  test('routes a leg too long to load whole, across the country', async ({ page }) => {
+    // 22.7 km, whose box is 1,218 z15 tiles: past the 1,024 a leg is routed over in one go,
+    // so this takes the two-stage way (src/routes/coarse-network.ts) in the real build.
+    // Measured at 33.7 km and 2,038 vertices, 2026-12-24.
+    await openRegionsSheet(page);
+    await downloadTestRegion(page);
+    await clearConditions(page);
+
+    // South of the leg by as much again, to leave it clear of the route sheet.
+    await showArea(page, [1.44, 42.2, 1.78, 42.6]);
+    await startNewRoute(page);
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, 1.48, 42.46);
+
+    await expect.poll(async () => (await plannerState(page)).pending, { timeout: 30_000 }).toBe(0);
+
+    const state = await plannerState(page);
+    expect(state.waypoints).toBe(2);
+    expect(state.legKinds).toEqual(['snapped']);
+    expect(state.distanceM).toBeGreaterThan(28_000);
+    expect(state.distanceM).toBeLessThan(42_000);
+    expect(state.coordCount).toBeGreaterThan(1_000);
+  });
+
+  test('routes from one downloaded region into the next', async ({ page }) => {
+    // The test region as two, meeting at 1.6°E: the same files under two sets of names, so
+    // the app has only each half's box to say which tiles are whose. Nothing published is
+    // both small enough to download here and next door to something else that is.
+    await page.route('**/regions/manifest.json', async (route) => {
+      const response = await route.fetch();
+      const manifest = await response.json();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const whole = manifest.regions.find((region: any) => region.name === TEST_REGION);
+      const half = (id: string, name: string, west: number, east: number) => ({
+        ...whole,
+        id,
+        name,
+        bbox: [west, whole.bbox[1], east, whole.bbox[3]],
+        artifacts: whole.artifacts
+          .filter(({ kind }: { kind: string }) => ['basemap', 'access', 'terrain'].includes(kind))
+          .map((artifact: { filename: string }) => ({ ...artifact, filename: `${id}-${artifact.filename}` })),
+      });
+      manifest.regions = [
+        half('left', 'Leftland', whole.bbox[0], 1.6),
+        half('right', 'Rightland', 1.6, whole.bbox[2]),
+      ];
+      await route.fulfill({ response, json: manifest });
+    });
+    await gotoApp(page);
+    const download = async (name: string): Promise<void> => {
+      await openRegionsSheet(page);
+      const row = page.locator('.region-row:visible', { hasText: name });
+      await row.locator('.region-action').click();
+      await expect(page.locator('.region-row', { hasText: name }).locator('.region-action')).toHaveText('Delete', {
+        timeout: 60_000,
+      });
+      await clearConditions(page);
+    };
+    await download('Rightland');
+
+    await showArea(page, [1.44, 42.2, 1.78, 42.6]);
+    await startNewRoute(page);
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, 1.48, 42.46);
+
+    // One end is off the map that is here: straight, and it names the map that is missing.
+    await expect.poll(async () => (await plannerState(page)).legKinds).toEqual(['straight']);
+    await expect(page.locator('.route-get-region')).toContainText('Get Leftland');
+
+    // The leg is routed again by itself once that is here, over both.
+    await download('Leftland');
+    await expect
+      .poll(async () => (await plannerState(page)).legKinds, { timeout: 30_000 })
+      .toEqual(['snapped']);
+    await expect.poll(async () => (await plannerState(page)).coverage, { timeout: 30_000 }).toBe(1);
+    const state = await plannerState(page);
+    expect(state.distanceM).toBeGreaterThan(28_000);
+    expect(state.distanceM).toBeLessThan(42_000);
+    expect(state.ascentM).toBeGreaterThan(500);
+  });
+
+  test('says when a map has no paths to route along, and routes once it is updated', async ({ page }) => {
+    // A region too large to ship at z15, before and after its network was published
+    // (`<id>-network-1.pmtiles`). Nothing published is both that and small enough to
+    // download here, so the test region stands in: its z12-13 paths archive as a basemap
+    // that stops short, and its real basemap as the network.
+    let published = false;
+    await page.route('**/regions/manifest.json', async (route) => {
+      const response = await route.fetch();
+      const manifest = await response.json();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const whole = manifest.regions.find((region: any) => region.name === TEST_REGION);
+      const as = (from: string, kind: string, maxzoom: number) => ({
+        ...whole.artifacts.find((artifact: { kind: string }) => artifact.kind === from),
+        kind,
+        filename: `capped-${kind}.pmtiles`,
+        maxzoom,
+      });
+      const artifacts = [as('paths', 'basemap', 13), ...(published ? [as('basemap', 'network', 15)] : [])];
+      manifest.regions = [{ ...whole, id: 'capped', name: 'Cappedland', artifacts }];
+      // As a publish does: the app passes over a catalogue built when its saved one was.
+      if (published) manifest.builtAt = new Date().toISOString();
+      await route.fulfill({ response, json: manifest });
+    });
+    await gotoApp(page);
+    const row = page.locator('.region-row', { hasText: 'Cappedland' });
+    await openRegionsSheet(page);
+    await row.locator('.region-action').click();
+    await expect(row.locator('.region-action')).toHaveText('Delete', { timeout: 60_000 });
+    await clearConditions(page);
+
+    await showArea(page, TEST_AREA);
+    await startNewRoute(page);
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, ...RIDGE);
+    await expect.poll(async () => (await plannerState(page)).legKinds).toEqual(['straight']);
+    await expect(page.locator('.route-missing-map')).toContainText('map of Cappedland has no paths');
+    await expect(page.locator('.route-get-region')).toHaveCount(0);
+
+    // The network is published, and the app opened again. A new route, since one restored
+    // from before keeps the legs it was recorded with (C10).
+    await page.locator('.route-actions button', { hasText: 'Close' }).click();
+    await page.locator('dialog button', { hasText: 'Discard' }).click();
+    await expect.poll(async () => (await plannerState(page)).waypoints).toBe(0);
+    published = true;
+    await gotoApp(page);
+    await showArea(page, TEST_AREA);
+    await startNewRoute(page);
+    await clickMapAt(page, ...TRAILHEAD);
+    await clickMapAt(page, ...RIDGE);
+    await expect.poll(async () => (await plannerState(page)).legKinds).toEqual(['straight']);
+    await page.locator('.route-get-region', { hasText: 'Update Cappedland' }).click();
+    await row.locator('.region-action', { hasText: 'Update' }).click();
+    await expect(row.locator('.region-action')).toHaveText('Delete', { timeout: 60_000 });
+
+    // Routed again by itself, along the same path a full map gives.
+    await expect.poll(async () => (await plannerState(page)).legKinds, { timeout: 30_000 }).toEqual(['snapped']);
+    const state = await plannerState(page);
+    expect(state.distanceM).toBeGreaterThan(6000);
+    expect(state.distanceM).toBeLessThan(12_000);
+    await openChip(page, 'Planning');
+    await expect(page.locator('.route-missing-map')).toHaveCount(0);
   });
 
   test('draws a straight leg with snap to paths off, even where a path exists', async ({ page }) => {

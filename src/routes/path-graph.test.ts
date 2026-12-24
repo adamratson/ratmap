@@ -214,6 +214,51 @@ describe('PathGraph.routeBetween connectivity-aware snap', () => {
   });
 });
 
+describe('PathGraph.routeBetween past a cut-off path', () => {
+  const tap: LngLat = [-5.005, 56.79];
+  /** Twelve vertices a few metres apart: more than an end weighs up, all nearer than the road. */
+  const scrap: LngLat[] = Array.from({ length: 12 }, (_, i) => [-5.005 + i * 0.00005, 56.7901]);
+  const road: LngLat[] = [
+    [-5.005, 56.7888],
+    [-4.995, 56.7888],
+  ];
+
+  it('joins the nearest network that reaches both ends', () => {
+    const graph = new PathGraph(WORLD);
+    graph.addLine(line(scrap));
+    graph.addLine(line(road));
+    // Also reaches both ends, but is further from the tap.
+    graph.addLine(line([[-5.005, 56.7884], [-4.995, 56.7884]]));
+
+    // Not unless asked: more of the map may still be on its way.
+    expect(graph.routeBetween(tap, road[1], { maxSnapM: 250 })).toBeNull();
+
+    const leg = graph.routeBetween(tap, road[1], { maxSnapM: 250, skipCutOff: true })!;
+    expect(distanceMetres(leg.coords[0], road[0])).toBeLessThan(1);
+    expect(distanceMetres(leg.coords[leg.coords.length - 1], road[1])).toBeLessThan(1);
+    // In either direction.
+    const back = graph.routeBetween(road[1], tap, { maxSnapM: 250, skipCutOff: true })!;
+    expect(distanceMetres(back.coords[back.coords.length - 1], road[0])).toBeLessThan(1);
+  });
+
+  it('stays on the nearest path when that one does connect, however far round', () => {
+    const graph = new PathGraph(WORLD);
+    graph.addLine(line([...scrap, [-5.0, 56.81], [-4.995, 56.7888]]));
+    graph.addLine(line([[-5.005, 56.7888], [-4.9951, 56.7884]]));
+    const to: LngLat = [-4.995, 56.7888];
+    const leg = graph.routeBetween(tap, to, { maxSnapM: 250, skipCutOff: true })!;
+    expect(leg).toEqual(graph.routeBetween(tap, to, { maxSnapM: 250 }));
+    expect(distanceMetres(leg.coords[0], tap)).toBeLessThan(50);
+  });
+
+  it('still finds nothing when the only network that connects is out of reach', () => {
+    const graph = new PathGraph(WORLD);
+    graph.addLine(line(scrap));
+    graph.addLine(line(road));
+    expect(graph.routeBetween(tap, road[1], { maxSnapM: 100, skipCutOff: true })).toBeNull();
+  });
+});
+
 describe('PathGraph gap bridging', () => {
   it('links two features a genuine mapping gap apart into one route', () => {
     const graph = new PathGraph(WORLD);

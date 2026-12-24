@@ -634,6 +634,7 @@ function routesUi(container: HTMLElement = sheet.body): RoutesUiDeps {
     onStatus: (message, kind) => status.toast(message, { kind }),
     onUndoableStatus: (message, action) => status.toast(message, { action }),
     regionOffer: (points) => coverage.regionOfferFor(points),
+    regionWithoutPaths: (points) => coverage.regionWithoutPaths(points),
     onGetRegion: (name) => openRegionsView(name),
     viewCentre: () => {
       const { lng, lat } = map.getCenter();

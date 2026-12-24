@@ -1072,6 +1072,12 @@ stage_regions() {
     fi
   done
 
+  # Regions whose basemap stops short of the zoom the router reads, which carry the network
+  # as a file of its own (build-region.sh). Cut from upstream like the basemap, not from a
+  # global archive, so it is looked for by hand below.
+  local capped
+  capped=" $(catalog capped "$INFRA_DIR/regions.json" 15 | tr '\n' ' ')"
+
   local id wants_terrain only already=0 recut=0
   local -a jobs=() failed=()
   while read -r id wants_terrain; do
@@ -1101,6 +1107,10 @@ stage_regions() {
           stale+=("$kind")
         fi
       done
+
+      case "$capped" in
+        *" $id "*) [ -f "$DIST_DIR/regions/$id/$id-network-1.pmtiles" ] || missing+=(network) ;;
+      esac
 
       if [ "${#missing[@]}" -gt 0 ]; then
         only="--only=$(IFS=,; echo "${missing[*]}")"

@@ -315,7 +315,10 @@ Stages skip work that is already done; `--force` redoes all of it. What counts a
   `dist/.<stage>.inputs`, so `--repin` rebuilds every one of them, and an output with no
   record (anything built before 2026-11-27) is rebuilt once. Peaks' DEMs are not in the
   record: after re-pinning Mapterhorn in `scripts/lib.sh`, run `global peaks --force`.
-- **`regions`**: a region's basemap (and terrain) exists. Its overlay cutouts are re-cut,
+- **`regions`**: a region's basemap (and terrain) exists, and its `<id>-network-1.pmtiles`
+  if its basemap stops short of z15 (`basemapMaxzoom`; the walkable network the router
+  reads, cut from the pinned basemap, see `../README.md`). A region missing only that file
+  builds only that file. Its overlay cutouts are re-cut,
   alone, when the global archive they come from is newer than they are, so a re-pinned
   run refreshes them in seconds without re-fetching any basemap.
 - **`world`, `terrain`, `contours`, `avalanche`**: the file exists. Their sources are

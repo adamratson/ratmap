@@ -1,5 +1,6 @@
 import { TILES_BASE_URL } from '../app/config';
 import { isAbsent } from './opfs-store';
+import { isRoutingOnly } from './path-network';
 
 // C16: the manifest schema is versioned and open-ended — a region is "a set of named
 // artifacts", not a fixed basemap+terrain pair. Nothing here may hardcode artifact names;
@@ -32,6 +33,8 @@ export interface RegionArtifact {
 export function bestAvailableZoom(regions: Region[], fallback: number): number {
   const zooms = regions
     .flatMap((region) => region.artifacts)
+    // Detail nobody can see is not detail the map has.
+    .filter((artifact) => !isRoutingOnly(artifact))
     .map((artifact) => artifact.maxzoom)
     .filter((zoom): zoom is number => typeof zoom === 'number' && Number.isFinite(zoom));
 

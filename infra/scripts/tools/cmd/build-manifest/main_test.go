@@ -74,6 +74,8 @@ func TestArtifactKind(t *testing.T) {
 		"x-routes.pmtiles":                    "",
 		"x-access-1.pmtiles":                  "access",
 		"x-access.pmtiles":                    "",
+		"x-network-1.pmtiles":                 "network",
+		"x-network.pmtiles":                   "",
 		".scotland-contours.building.pmtiles": "",
 		"scotland-contours.pmtiles":           "",
 		"scotland-contours-1.pmtiles":         "",

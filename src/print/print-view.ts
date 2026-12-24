@@ -417,7 +417,7 @@ export class PrintController {
     note.textContent =
       offer.kind === 'region'
         ? `Some of this sheet is outside your downloaded maps, and prints with very little detail there. Download ${offer.region.name} for the whole sheet.`
-        : 'Some of this sheet is outside any one downloaded region, and may print with very little detail there.';
+        : 'Some of this sheet is outside your downloaded maps, and may print with very little detail there.';
   }
 
   // `printMove` is the event data passed to `easeTo` below, which MapLibre copies onto the

@@ -11,6 +11,7 @@ import {
   SUPPORTED_SCHEMA_VERSION,
   type RegionManifest,
 } from './manifest';
+import { hasPathNetwork } from './path-network';
 import { installFakeOpfs, type FakeDirectory } from '../test-support/fake-opfs';
 
 const manifest: RegionManifest = {
@@ -203,6 +204,30 @@ describe('bestAvailableZoom', () => {
     // Rather than treating a missing zoom as 0 and dragging the ceiling down.
     expect(bestAvailableZoom(withZooms([undefined, null, 13]), 5)).toBe(13);
     expect(bestAvailableZoom(withZooms([undefined, null]), 5)).toBe(5);
+  });
+});
+
+describe('hasPathNetwork', () => {
+  const holding = (...artifacts: Array<{ kind: string; maxzoom?: number | null }>) => ({
+    ...manifest.regions[0],
+    artifacts: artifacts.map((artifact, i) => ({ filename: `f${i}`, path: `p${i}`, bytes: 1, ...artifact })),
+  });
+
+  it('is a basemap to the router’s zoom, or the network by itself', () => {
+    expect(hasPathNetwork(holding({ kind: 'basemap', maxzoom: 15 }))).toBe(true);
+    expect(hasPathNetwork(holding({ kind: 'basemap', maxzoom: 14 }))).toBe(false);
+    expect(hasPathNetwork(holding({ kind: 'basemap', maxzoom: 14 }, { kind: 'network', maxzoom: 15 }))).toBe(true);
+    // Not some other archive that happens to be that deep.
+    expect(hasPathNetwork(holding({ kind: 'basemap', maxzoom: 14 }, { kind: 'access', maxzoom: 15 }))).toBe(false);
+  });
+
+  it('believes a basemap from before zooms were recorded', () => {
+    expect(hasPathNetwork(holding({ kind: 'basemap' }))).toBe(true);
+  });
+
+  it('does not count as detail the map can show', () => {
+    const region = holding({ kind: 'basemap', maxzoom: 14 }, { kind: 'network', maxzoom: 15 }, { kind: 'access', maxzoom: 15 });
+    expect(bestAvailableZoom([region], 5)).toBe(14);
   });
 });
 

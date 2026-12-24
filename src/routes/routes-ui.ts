@@ -24,7 +24,7 @@ import { AVALANCHE_TERRAIN_ONLY, slopeCssColor } from '../overlays/avalanche';
 import { avalancheClassBreakdown } from './avalanche-sampler';
 import { isLayerVisible } from '../map/layers';
 import { shareOrDownload } from '../app/share-file';
-import { formatBytes } from '../regions/manifest';
+import { formatBytes, type Region } from '../regions/manifest';
 import type { RouteRegionOffer } from '../regions/coverage';
 import { fillReadout } from '../ui/readout';
 
@@ -58,6 +58,8 @@ export interface RoutesUiDeps {
   onUndoableStatus?(message: string, action: { label: string; onSelect(): void }): void;
   /** What to download for a route with no map under it, if anything. */
   regionOffer?(points: readonly [number, number][]): RouteRegionOffer | null;
+  /** A downloaded map under a route that has no paths to route along, if any. */
+  regionWithoutPaths?(points: readonly [number, number][]): { region: Region; canUpdate: boolean } | null;
   /** Open the offline regions sheet, searched for one region. */
   onGetRegion?(name: string): void;
   /** The middle of the map showing, [lng, lat] — where an empty route is about to go. */
@@ -252,6 +254,8 @@ function planSection(
   // and no profile, which used to be found out only once the points were down.
   const missingMap = missingMapBlock(summary, planner, deps);
   if (missingMap) section.append(missingMap);
+  const noPaths = missingMap ? null : noPathsBlock(planner, deps);
+  if (noPaths) section.append(noPaths);
 
   // Above the figures it changes: the time below is worked out for this, and a change to or
   // from cycling routes the line again.
@@ -284,7 +288,7 @@ function planSection(
 
   // The missing-map warning has already said why the legs are straight — unless some were
   // drawn freehand on purpose, which it does not cover.
-  const straight = missingMap && !summary.hasFreehandLegs ? null : straightLegsNote(summary);
+  const straight = (missingMap || noPaths) && !summary.hasFreehandLegs ? null : straightLegsNote(summary);
   if (straight) section.append(el('p', 'route-note warn', straight));
 
   section.append(editTools(summary, planner));
@@ -511,6 +515,13 @@ function startPromptBlock(summary: RouteSummary, planner: RoutePlanner): HTMLEle
   return block;
 }
 
+/** The route's waypoints, or where the map is looking while it has none. */
+function routePoints(planner: RoutePlanner, deps: RoutesUiDeps): [number, number][] {
+  const waypoints = planner.getDraft().getWaypoints();
+  if (waypoints.length > 0) return waypoints.map(({ lng, lat }) => [lng, lat]);
+  return deps.viewCentre ? [deps.viewCentre()] : [];
+}
+
 /**
  * No downloaded map under the route, or under the map where an empty one is about to go:
  * say what that costs, and offer the region that fixes it.
@@ -521,13 +532,7 @@ function missingMapBlock(
   deps: RoutesUiDeps,
 ): HTMLElement | null {
   if (!deps.regionOffer) return null;
-  const waypoints = planner.getDraft().getWaypoints();
-  const points: [number, number][] =
-    waypoints.length > 0
-      ? waypoints.map(({ lng, lat }) => [lng, lat])
-      : deps.viewCentre
-        ? [deps.viewCentre()]
-        : [];
+  const points = routePoints(planner, deps);
   if (points.length === 0) return null;
   const offer = deps.regionOffer(points);
   if (!offer) return null;
@@ -538,7 +543,9 @@ function missingMapBlock(
       el(
         'p',
         'route-note warn',
-        `No map downloaded here, so routes are straight lines with no elevation profile. Get ${offer.region.name} to route along paths.`,
+        offer.partly
+          ? `Part of this route is outside your downloaded maps, so it’s straight lines there, with no elevation profile. Get ${offer.region.name} to route along paths.`
+          : `No map downloaded here, so routes are straight lines with no elevation profile. Get ${offer.region.name} to route along paths.`,
       ),
     );
     const get = buttonEl(`Get ${offer.region.name} (${formatBytes(offer.region.totalBytes)})`, () =>
@@ -552,10 +559,37 @@ function missingMapBlock(
         'p',
         'route-note warn',
         summary.waypointCount > 1
-          ? 'No one downloaded map covers this route, so it’s straight lines with no elevation profile where the map is missing.'
+          ? 'This route goes outside your downloaded maps, so it’s straight lines there, with no elevation profile.'
           : 'No map downloaded here, so routes are straight lines with no elevation profile.',
       ),
     );
+  }
+  return block;
+}
+
+/**
+ * A map is downloaded here, but it is one of the few with no paths to route along: a large
+ * region got before its network was published. The map looks complete, so "no route was
+ * found" would read as there being no path on the ground.
+ */
+function noPathsBlock(planner: RoutePlanner, deps: RoutesUiDeps): HTMLElement | null {
+  if (!deps.regionWithoutPaths) return null;
+  const found = deps.regionWithoutPaths(routePoints(planner, deps));
+  if (!found) return null;
+  const { region, canUpdate } = found;
+
+  const block = el('div', 'route-missing-map');
+  block.append(
+    el(
+      'p',
+      'route-note warn',
+      `Your map of ${region.name} has no paths to route along, so routes there are straight lines.${canUpdate ? ' Update it to add them.' : ''}`,
+    ),
+  );
+  if (canUpdate) {
+    const update = buttonEl(`Update ${region.name}`, () => deps.onGetRegion?.(region.name));
+    update.className = 'route-get-region';
+    block.append(update);
   }
   return block;
 }

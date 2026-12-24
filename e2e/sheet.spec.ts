@@ -1,10 +1,13 @@
-import { expect, test } from './test';
+import type { Locator } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import {
   clearConditions,
+  clearSavedData,
   gotoApp,
   jumpTo,
   openChip,
   openMore,
+  saveRouteAs,
   sheetHeight,
   startNewRoute,
   styleLayers,
@@ -174,6 +177,109 @@ test.describe('the touch sheet', () => {
     await expect(page.locator('#sheet')).toHaveClass(/at-peek/);
     await expect.poll(() => sheetHeight(page)).toBe(resting);
   });
+});
+
+// Every button in the sheet's body was dead on an iPhone (2026-12-24). iOS drops the click
+// of a tap when the page changes between the finger lifting and the click, or when any move
+// of that finger was cancelled; the sheet did both. Chromium forgives the first and shows a
+// click regardless, so a test that only looked for the click would have passed throughout.
+// These check what iOS needs from the app as well: nothing changed, nothing cancelled.
+test.describe('taps in the touch sheet', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test.beforeEach(async ({ page }) => {
+    await gotoApp(page);
+    await clearSavedData(page);
+    await clearConditions(page);
+  });
+
+  /** Tap `target` with a finger that rolls `roll` px down, and report what iOS would see. */
+  async function fingerTap(page: Page, target: Locator, roll: number) {
+    await target.scrollIntoViewIfNeeded();
+    // The sheet eases open; a tap aimed at where a button was would miss it.
+    await target.click({ trial: true });
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __tap: string[] }).__tap = seen;
+      const changes = new MutationObserver(() => seen.push('changed'));
+      window.addEventListener(
+        'touchstart',
+        () => {
+          // The chips by name: on a phone they are in the tab bar, outside the sheet.
+          for (const part of ['#sheet', '#chips']) {
+            changes.observe(document.querySelector(part)!, { childList: true, subtree: true });
+          }
+        },
+        { once: true, capture: true },
+      );
+      window.addEventListener(
+        'click',
+        () => {
+          changes.disconnect();
+          seen.push('click');
+        },
+        { once: true, capture: true },
+      );
+    });
+
+    const box = (await target.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    // Handed to the page directly: Chromium keeps a move this small to itself, where iOS
+    // reports every pixel.
+    for (let moved = 1; moved <= roll; moved++) {
+      await target.evaluate(
+        (el, at) => {
+          const touch = new Touch({ identifier: 0, target: el, clientX: at.x, clientY: at.y });
+          const move = new TouchEvent('touchmove', { touches: [touch], bubbles: true, cancelable: true });
+          if (!el.dispatchEvent(move)) (window as unknown as { __tap: string[] }).__tap.push('cancelled');
+        },
+        { x, y: y + moved },
+      );
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    const seen = () => page.evaluate(() => (window as unknown as { __tap: string[] }).__tap);
+    await expect.poll(seen).toContain('click');
+    return seen();
+  }
+
+  for (const [how, roll] of [
+    ['a still finger', 0],
+    ['a finger that rolls a little', 3],
+  ] as const) {
+    test(`New route opens the planner, with ${how}`, async ({ page }) => {
+      await openChip(page, 'Routes');
+      const button = page.getByRole('button', { name: 'New route', exact: true });
+      expect(await fingerTap(page, button, roll)).toEqual(['click']);
+      await expect(page.locator('#chips .chip', { hasText: 'Planning' })).toBeVisible();
+    });
+
+    test(`Import GPX asks for a file, and the saved route opens, with ${how}`, async ({ page }) => {
+      await openChip(page, 'Routes');
+      const asked = page.waitForEvent('filechooser');
+      expect(await fingerTap(page, page.locator('.route-import'), roll)).toEqual(['click']);
+      await (await asked).setFiles({
+        name: 'tapped.gpx',
+        mimeType: 'application/gpx+xml',
+        buffer: Buffer.from(
+          `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Tapped</name><trkseg>
+            <trkpt lat="42.5425" lon="1.7333"></trkpt><trkpt lat="42.575" lon="1.7"></trkpt>
+          </trkseg></trk></gpx>`,
+        ),
+      });
+      await expect(page.locator('.toast', { hasText: 'Opened “Tapped”' })).toBeVisible();
+
+      await saveRouteAs(page, 'Tapped');
+      await page.getByRole('button', { name: 'All routes' }).click();
+      expect(await fingerTap(page, page.locator('.route-open', { hasText: 'Tapped' }), roll)).toEqual([
+        'click',
+      ]);
+      await expect(page.locator('.routes-list')).toHaveCount(0);
+    });
+  }
 });
 
 test.describe('the docked panel', () => {

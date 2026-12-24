@@ -91,6 +91,11 @@ const CONTROL_DRAG_SLOP_PX = 10;
 /** Pressed things that are tapped, and so may still start a drag once it is clear. */
 const TAPPABLE = 'button, a, label, summary, [role="button"]';
 
+/** How far a press that began on `target` may move and still be a tap. */
+function slopFrom(target: EventTarget | null): number {
+  return target instanceof Element && target.closest(TAPPABLE) ? CONTROL_DRAG_SLOP_PX : DRAG_SLOP_PX;
+}
+
 /** Things a finger works inside — typing, choosing — where a drag must never take over. */
 const FIELDS = 'input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable]';
 
@@ -176,13 +181,15 @@ export class BottomSheet {
   private appliedOffset: number | null = null;
 
   /**
-   * A finger in the scrolling body, before its first move has said whose it is: `sheet`
+   * A finger in the scrolling body, until it has moved enough to say whose it is: `sheet`
    * when it moves down with the body already at its top, `scroll` otherwise. Null outside
    * the body, where the sheet's own `touch-action: none` leaves every drag to the sheet.
    */
-  private touch: { startY: number; owner: 'undecided' | 'sheet' | 'scroll' } | null = null;
+  private touch: { startY: number; slop: number; owner: 'undecided' | 'sheet' | 'scroll' } | null = null;
 
   private dragging = false;
+  /** Something the sheet is measured from changed under a finger; see `remeasure`. */
+  private remeasureDue = false;
   private pointerId: number | null = null;
   private startY = 0;
   private startOffset = 0;
@@ -253,7 +260,10 @@ export class BottomSheet {
    * view finished loading is the sheet fighting back.
    */
   private remeasure(animate: boolean): void {
-    if (this.dragging) return;
+    if (this.dragging) {
+      this.remeasureDue = true;
+      return;
+    }
     this.applyDetent(this.current, animate);
   }
 
@@ -391,7 +401,7 @@ export class BottomSheet {
   private onTouchStart(event: TouchEvent): void {
     this.touch =
       event.touches.length === 1 && event.target instanceof Node && this.scroller.contains(event.target)
-        ? { startY: event.touches[0].clientY, owner: 'undecided' }
+        ? { startY: event.touches[0].clientY, slop: slopFrom(event.target), owner: 'undecided' }
         : null;
   }
 
@@ -403,7 +413,9 @@ export class BottomSheet {
    * pulling down there did nothing at all, and the only way to close a long view was the
    * grip or the peek row.
    *
-   * Decided once, on the first move. Down from the top, the move is kept from the browser
+   * Decided once, when the finger has moved past the slop, and not before: iOS drops the
+   * click of a touch that had any move cancelled, so claiming the first pixel lost every
+   * tap that rolled down a little (2026-12-24). Down from the top, the move is kept from the browser
    * and the drag is the sheet's; anything else — up, or down a list scrolled part-way —
    * is the list's, and the sheet lets go of it.
    */
@@ -412,7 +424,7 @@ export class BottomSheet {
     if (!touch || event.touches.length !== 1) return;
     if (touch.owner === 'undecided') {
       const dy = event.touches[0].clientY - touch.startY;
-      if (dy === 0) return;
+      if (Math.abs(dy) < touch.slop) return;
       touch.owner = dy > 0 && this.scroller.scrollTop <= 0 ? 'sheet' : 'scroll';
       // onPointerMove waits for this answer, so the sheet has not moved yet to put back.
       if (touch.owner === 'scroll') this.dragging = false;
@@ -427,9 +439,9 @@ export class BottomSheet {
     if (!this.canDragFrom(event.target)) return;
 
     this.dragging = true;
+    this.remeasureDue = false;
     this.passedSlop = false;
-    this.slop =
-      event.target instanceof Element && event.target.closest(TAPPABLE) ? CONTROL_DRAG_SLOP_PX : DRAG_SLOP_PX;
+    this.slop = slopFrom(event.target);
     this.pointerId = event.pointerId;
     this.startY = this.lastY = event.clientY;
     this.startOffset = this.offsets()[this.current];
@@ -478,11 +490,16 @@ export class BottomSheet {
     }
 
     if (!this.passedSlop) {
-      // Never moved: leave it where it is rather than re-snapping, which would animate
-      // the sheet in response to a tap.
-      this.applyDetent(this.current, false);
+      // Never moved: a tap, and nothing to do. Doing nothing matters. Applying the detent
+      // again reports a layout, which rebuilds the chip row (main.ts), and iOS drops the
+      // click of a tap whose page changes between the finger lifting and the click: every
+      // button in the sheet's body was dead on an iPhone (2026-12-24). Only a measurement
+      // put off while the finger was down is still owed.
+      if (this.remeasureDue) this.applyDetent(this.current, false);
+      this.remeasureDue = false;
       return;
     }
+    this.remeasureDue = false;
 
     const offsets = this.offsets();
     const offset = Math.min(

@@ -263,6 +263,65 @@ describe('BottomSheet', () => {
       expect(transform()).toBe(before);
     });
 
+    it('changes nothing on a tap, which would cost it its click on iOS', () => {
+      heights['.sheet-peek'] = 100;
+      heights['.sheet-body'] = 300;
+      const onLayout = vi.fn();
+      const sheet = new BottomSheet({ element: container, onLayout });
+      sheet.open('content');
+      sheet.body.innerHTML = '<button>New route</button>';
+      const before = transform();
+      onLayout.mockClear();
+
+      const f = finger(sheet.body.querySelector('button')!);
+      f.down(500);
+      f.up();
+
+      // A layout report rebuilds the chip row, between touchend and click.
+      expect(onLayout).not.toHaveBeenCalled();
+      expect(transform()).toBe(before);
+    });
+
+    it('leaves a tap that rolls a few pixels to the button it landed on', () => {
+      const { sheet } = openOnAList();
+      sheet.body.innerHTML = '<button>New route</button>';
+      const before = transform();
+      const f = finger(sheet.body.querySelector('button')!);
+      f.down(500);
+
+      // iOS sends no click for a touch that had a move cancelled.
+      expect(f.move(1)).toBe(false);
+      expect(f.move(4)).toBe(false);
+      expect(f.move(4)).toBe(false);
+      f.up();
+      expect(transform()).toBe(before);
+    });
+
+    it('still takes a slow pull down from a button, once it is clearly a drag', () => {
+      const { sheet } = openOnAList();
+      sheet.body.innerHTML = '<button>New route</button>';
+      const before = transform();
+      const f = finger(sheet.body.querySelector('button')!);
+      f.down(500);
+      for (let moved = 0; moved < 8; moved += 2) expect(f.move(2)).toBe(false);
+      expect(f.move(2)).toBe(true);
+      f.move(20);
+
+      expect(transform()).not.toBe(before);
+    });
+
+    it('still catches up after a tap during which the content changed', () => {
+      const { sheet, row } = openOnAList();
+      const f = finger(row);
+      f.down(500);
+      heights['.sheet-body'] = 310;
+      ResizeObserverStub.fire(sheet.body);
+      expect(transform()).toBe('translateY(280px)');
+      f.up();
+
+      expect(transform()).toBe('translateY(270px)');
+    });
+
     it('never starts from a text field', () => {
       const { sheet } = openOnAList();
       sheet.body.innerHTML = '<input type="text" class="field">';
